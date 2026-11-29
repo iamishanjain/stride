@@ -5,6 +5,7 @@ import { migration001 } from '../migrations/migration_001';
 import { migration002 } from '../migrations/migration_002';
 import { migration003 } from '../migrations/migration_003';
 import { migration004 } from '../migrations/migration_004';
+import { migration005 } from '../migrations/migration_005';
 import {
   appendGPSPoint,
   createActivity,
@@ -14,11 +15,22 @@ import {
   getActivityHistoryGroupedByDate,
   getActivityTotals,
   getActivityTotalsByType,
+  addComment,
+  backfillDerivedData,
+  deleteComment,
+  getAchievementsByActivity,
+  getComments,
+  getPersonalBests,
+  parseRoutePreview,
+  setActivityLiked,
+  setPlaceName,
   getRecentActivities,
   getRecoverableActivities,
   recoverInterruptedActivities,
   saveActivity,
 } from './ActivityRepository';
+import { buildFilterSql, escapeLike, listActivityMonths, queryActivities } from './ActivityQuery';
+import { NO_FILTERS } from '../../features/activities/types/feedQuery';
 import { getRouteByActivityId, insertPoint } from './GPSPointRepository';
 import { getTotalPausedDuration, pauseActivity, resumeActivity } from './PauseRepository';
 import { verifyActivityIntegrity } from '../../features/tracking/services/ActivityAnalytics';
@@ -337,5 +349,199 @@ describe('ride mode (migration 004 and storage)', () => {
     expect(result.recovered).toEqual(['killed']);
     expect((await getActivityById('killed'))?.sportType).toBe('ride');
     expect((await getActivityById('killed'))?.stopCount).toBe(1);
+  });
+});
+
+describe('feed cards, achievements and backfill (migration 005)', () => {
+  const DAY = 86_400_000;
+  const kinds = async (id: string) => ((await getAchievementsByActivity())[id] ?? []).map((a) => a.kind);
+
+  it('upgrades a v4 database without touching existing activities', async () => {
+    const legacy = createTestDatabase();
+    await migration001.up(legacy);
+    await migration002.up(legacy);
+    await legacy.runAsync("INSERT INTO activities (id, started_at, ended_at, distance_meters, elapsed_seconds, status, moving_seconds) VALUES ('old', 1000, 601000, 1000, 600, 'completed', 600)");
+    await migration003.up(legacy);
+    await migration004.up(legacy);
+    await migration005.up(legacy);
+    await migration005.up(legacy); // idempotent
+    const row = await legacy.getFirstAsync<Record<string, unknown>>("SELECT * FROM activities WHERE id = 'old'");
+    expect(row).toMatchObject({ distance_meters: 1000, place_name: null, liked: 0, route_preview: null, metrics_version: 0 });
+  });
+
+  it('stores window bests and a whole-route preview when a run is saved', async () => {
+    await recordRun('r1', T0, 6000);
+    const row = await mockDb.getFirstAsync<{ best_1k_seconds: number; best_5k_seconds: number; best_10k_seconds: number | null; route_preview: string; metrics_version: number }>("SELECT * FROM activities WHERE id = 'r1'");
+    expect(row!.best_1k_seconds).toBeCloseTo(1000 / 3, 0);
+    expect(row!.best_5k_seconds).toBeCloseTo(5000 / 3, 0);
+    expect(row!.best_10k_seconds).toBeNull();
+    expect(row!.metrics_version).toBe(1);
+    const preview = parseRoutePreview(row!.route_preview)!;
+    expect(preview.length).toBeGreaterThanOrEqual(2);
+    expect(preview.length).toBeLessThan(10); // a straight line simplifies to its endpoints
+  });
+
+  it('awards records chronologically and keeps them correct when an activity is deleted', async () => {
+    await recordRun('a', T0, 3000); // first
+    await recordRun('b', T0 + 3 * DAY, 3000); // same pace: no record
+    expect(await kinds('a')).toContain('first');
+    expect(await kinds('b')).not.toContain('longest');
+    await recordRun('c', T0 + 6 * DAY, 4500); // longest
+    expect(await kinds('c')).toContain('longest');
+    await deleteActivity('a');
+    // 'b' is now the earliest run: it becomes the first, and 'c' still beats it.
+    expect(await kinds('b')).toEqual(expect.arrayContaining(['first']));
+    expect(await kinds('c')).toContain('longest');
+    expect(Object.keys(await getAchievementsByActivity())).not.toContain('a');
+  });
+
+  it('reports personal bests per type with the activity that holds them', async () => {
+    await recordRun('a', T0, 3000);
+    await recordRun('b', T0 + 3 * DAY, 4500);
+    const bests = await getPersonalBests('running');
+    const longest = bests.find((b) => b.kind === 'longest')!;
+    expect(longest.activityId).toBe('b');
+    expect(longest.value).toBeCloseTo(4500, -1);
+    expect(bests.find((b) => b.kind === 'fastest_1k')).toBeDefined();
+    expect(await getPersonalBests('ride')).toEqual([]);
+  });
+
+  it('backfills activities saved before the migration and is idempotent', async () => {
+    await recordRun('old', T0, 6000);
+    await mockDb.runAsync("UPDATE activities SET best_1k_seconds = NULL, best_5k_seconds = NULL, route_preview = NULL, metrics_version = 0 WHERE id = 'old'");
+    await mockDb.runAsync('DELETE FROM activity_achievements');
+    expect(await backfillDerivedData()).toBe(1);
+    const row = await mockDb.getFirstAsync<{ best_5k_seconds: number; route_preview: string; metrics_version: number }>("SELECT * FROM activities WHERE id = 'old'");
+    expect(row!.best_5k_seconds).toBeCloseTo(5000 / 3, 0);
+    expect(row!.route_preview).not.toBeNull();
+    expect(await kinds('old')).toContain('first');
+    expect(await backfillDerivedData()).toBe(0);
+  });
+
+  it('feed activities carry place, like, comment count and the route preview', async () => {
+    await recordRun('r1', T0, 3000);
+    await setPlaceName('r1', 'Jaipur, Rajasthan');
+    await setActivityLiked('r1', true);
+    const first = await addComment('r1', '  Great pace  ');
+    await addComment('r1', 'Again tomorrow');
+    await expect(addComment('r1', '   ')).rejects.toThrow();
+    const [loaded] = await getRecentActivities(5);
+    expect(loaded).toMatchObject({ placeName: 'Jaipur, Rajasthan', liked: true, commentCount: 2 });
+    expect(loaded.points.length).toBeGreaterThanOrEqual(2);
+    expect((await getComments('r1')).map((c) => c.body)).toEqual(['Great pace', 'Again tomorrow']);
+    await deleteComment(first.id);
+    expect(await getComments('r1')).toHaveLength(1);
+  });
+
+  it('deleting an activity removes its comments and achievements', async () => {
+    await recordRun('r1', T0, 3000);
+    await addComment('r1', 'hi');
+    await deleteActivity('r1');
+    expect(await count('activity_comments', 'r1')).toBe(0);
+    expect(await count('activity_achievements', 'r1')).toBe(0);
+  });
+});
+
+describe('feed filtering, search and paging in the data layer', () => {
+  const at = (month: number, day: number, hour = 8) => new Date(2026, month - 1, day, hour, 0, 0).getTime();
+  const base = { id: '', title: null as string | null, sport: 'running', started: 0, meters: 5000, place: null as string | null, notes: null as string | null };
+  async function insert(over: Partial<typeof base> & { id: string; started: number }) {
+    const r = { ...base, ...over };
+    await mockDb.runAsync(
+      `INSERT INTO activities (id, title, sport_type, started_at, ended_at, distance_meters, elapsed_seconds, moving_seconds, status, local_date, place_name, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1800, 1800, 'completed', ?, ?, ?, ?, ?)`,
+      r.id, r.title, r.sport, r.started, r.started + 1_800_000, r.meters, new Date(r.started).toISOString().slice(0, 10) === 'x' ? null : (r.id === 'legacy' ? null : `${new Date(r.started).getFullYear()}-${String(new Date(r.started).getMonth() + 1).padStart(2, '0')}-${String(new Date(r.started).getDate()).padStart(2, '0')}`), r.place, r.notes, r.started, r.started,
+    );
+  }
+  const ids = async (q: Partial<Parameters<typeof queryActivities>[0]> = {}) => (await queryActivities({ ...NO_FILTERS, limit: 50, offset: 0, ...q })).items.map((a) => a.id);
+
+  beforeEach(async () => {
+    await insert({ id: 'a', title: 'Morning Run', started: at(6, 10, 8), meters: 3000, place: 'Jaipur, Rajasthan' });
+    await insert({ id: 'b', title: 'Evening Ride', sport: 'ride', started: at(5, 2, 18), meters: 25_000 });
+    await insert({ id: 'c', started: at(5, 20, 7), meters: 8000, notes: 'Felt strong on the hills' });
+    await insert({ id: 'd', started: at(6, 1, 13), meters: 12_000 }); // unnamed afternoon run
+    await insert({ id: 'legacy', started: at(4, 5, 21), meters: 4000, sport: 'walking' }); // no local_date, old type
+  });
+
+  it('returns newest first with the total', async () => {
+    const page = await queryActivities({ ...NO_FILTERS, limit: 50, offset: 0 });
+    expect(page.items.map((a) => a.id)).toEqual(['a', 'd', 'c', 'b', 'legacy']);
+    expect(page.total).toBe(5);
+  });
+
+  it('filters by type (legacy types count as runs), month, distance band and combinations', async () => {
+    expect(await ids({ type: 'ride' })).toEqual(['b']);
+    expect(await ids({ type: 'running' })).toEqual(['a', 'd', 'c', 'legacy']);
+    expect(await ids({ month: '2026-06' })).toEqual(['a', 'd']);
+    expect(await ids({ month: '2026-04' })).toEqual(['legacy']); // local date derived for a row without one
+    expect(await ids({ distance: 'short' })).toEqual(['a', 'legacy']);
+    expect(await ids({ distance: 'medium' })).toEqual(['c']);
+    expect(await ids({ distance: 'long' })).toEqual(['d', 'b']);
+    expect(await ids({ type: 'running', distance: 'long', month: '2026-06' })).toEqual(['d']);
+  });
+
+  it('treats the band edges as half-open: 5 km is medium, 10 km is long', async () => {
+    await insert({ id: 'e5', started: at(3, 1), meters: 5000 });
+    await insert({ id: 'e10', started: at(3, 2), meters: 10_000 });
+    expect(await ids({ distance: 'medium' })).toContain('e5');
+    expect(await ids({ distance: 'short' })).not.toContain('e5');
+    expect(await ids({ distance: 'long' })).toContain('e10');
+  });
+
+  it('searches title, place and notes, including the generated title of unnamed activities', async () => {
+    expect(await ids({ query: 'evening' })).toEqual(['b']);
+    expect(await ids({ query: 'JAIPUR' })).toEqual(['a']);
+    expect(await ids({ query: 'hills' })).toEqual(['c']);
+    expect(await ids({ query: 'afternoon run' })).toEqual(['d']); // nobody typed that title
+    expect(await ids({ query: 'morning' })).toEqual(expect.arrayContaining(['a', 'c']));
+    expect(await ids({ query: 'zzz' })).toEqual([]);
+    expect(await ids({ query: '   ' })).toHaveLength(5);
+  });
+
+  it('matches user text literally: wildcards and quotes cannot widen or break the query', async () => {
+    expect(await ids({ query: '%' })).toEqual([]);
+    expect(await ids({ query: '_' })).toEqual([]);
+    expect(await ids({ query: "'; DROP TABLE activities; --" })).toEqual([]);
+    expect(await ids()).toHaveLength(5); // table still there
+    await insert({ id: 'pct', title: '100% effort', started: at(2, 1) });
+    expect(await ids({ query: '100%' })).toEqual(['pct']);
+    expect(escapeLike('a%b_c\\d')).toBe('a\\%b\\_c\\\\d');
+  });
+
+  it('pages without gaps or repeats and keeps the total', async () => {
+    const first = await queryActivities({ ...NO_FILTERS, limit: 2, offset: 0 });
+    const second = await queryActivities({ ...NO_FILTERS, limit: 2, offset: 2 });
+    const third = await queryActivities({ ...NO_FILTERS, limit: 2, offset: 4 });
+    expect([...first.items, ...second.items, ...third.items].map((a) => a.id)).toEqual(['a', 'd', 'c', 'b', 'legacy']);
+    expect([first.total, second.total, third.total]).toEqual([5, 5, 5]);
+    expect((await queryActivities({ ...NO_FILTERS, limit: 2, offset: 40 })).items).toEqual([]);
+  });
+
+  it('a filtered total counts all matches, not just the page', async () => {
+    const page = await queryActivities({ ...NO_FILTERS, type: 'running', limit: 1, offset: 0 });
+    expect(page.items).toHaveLength(1);
+    expect(page.total).toBe(4);
+  });
+
+  it('looks up exact ids and local dates (calendar and records)', async () => {
+    expect(await ids({ ids: ['b', 'c'] })).toEqual(['c', 'b']);
+    expect(await ids({ localDate: '2026-06-10' })).toEqual(['a']);
+    expect(await ids({ localDate: '2026-01-01' })).toEqual([]);
+  });
+
+  it('lists the months that have activities, newest first', async () => {
+    expect(await listActivityMonths()).toEqual(['2026-06', '2026-05', '2026-04']);
+  });
+
+  it('ignores activities that are not completed', async () => {
+    await mockDb.runAsync("UPDATE activities SET status = 'recording' WHERE id = 'a'");
+    expect(await ids()).not.toContain('a');
+  });
+
+  it('builds parameterised SQL (user text never appears in the statement)', () => {
+    const sql = buildFilterSql({ ...NO_FILTERS, query: "x' OR 1=1 --", type: 'ride', month: '2026-06', distance: 'medium' });
+    expect(sql.where).not.toContain('OR 1=1');
+    expect(sql.params).toContain('%x\' OR 1=1 --%'.replace("\\'", "'"));
+    expect(sql.where.match(/\?/g)?.length).toBe(sql.params.length);
   });
 });

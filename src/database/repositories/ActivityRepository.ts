@@ -6,8 +6,11 @@ import { computeRouteDistance } from '../../features/tracking/services/DistanceC
 import { summarizeActivity, verifyActivityIntegrity } from '../../features/tracking/services/ActivityAnalytics';
 import { getRouteByActivityId, insertPoint } from './GPSPointRepository';
 import { toLocalDateString } from '../utils/databaseUtils';
+import { computeWindowBests } from '../../features/achievements/metrics';
+import { Achievement, AchievementInput, RULES, buildAchievementTimeline } from '../../features/achievements/timeline';
+import { simplifyToMaxPoints } from '../../features/share/utils/simplify';
 
-type ActivityRow = {
+export type ActivityRow = {
   id: string;
   user_id: string | null;
   title: string | null;
@@ -23,6 +26,14 @@ type ActivityRow = {
   max_speed_mps: number | null;
   avg_moving_speed_mps: number | null;
   stop_count: number;
+  place_name: string | null;
+  liked: number;
+  best_1k_seconds: number | null;
+  best_5k_seconds: number | null;
+  best_10k_seconds: number | null;
+  route_preview: string | null;
+  metrics_version: number;
+  comment_count?: number;
   elevation_gain_meters: number;
   elevation_loss_meters: number;
   status: ActivityStatus;
@@ -175,8 +186,12 @@ export async function deleteActivity(id: string): Promise<void> {
     await db.runAsync('DELETE FROM gps_points WHERE activity_id = ?', id);
     await db.runAsync('DELETE FROM activity_splits WHERE activity_id = ?', id);
     await db.runAsync('DELETE FROM activity_pause_intervals WHERE activity_id = ?', id);
+    await db.runAsync('DELETE FROM activity_comments WHERE activity_id = ?', id);
+    await db.runAsync('DELETE FROM activity_achievements WHERE activity_id = ?', id);
     await db.runAsync('DELETE FROM activities WHERE id = ?', id);
   });
+  // Records depend on every earlier activity, so removing one can change who holds them.
+  await rebuildAchievements().catch((error: unknown) => console.warn('Unable to rebuild achievements', error));
 }
 
 export async function assignActivityToUser(id: string, userId: string): Promise<void> {
@@ -192,48 +207,76 @@ export async function getRecoverableActivities(): Promise<DatabaseActivity[]> {
   return rows.map(mapActivity);
 }
 
+export const HISTORY_SELECT = 'SELECT *, (SELECT COUNT(*) FROM activity_comments c WHERE c.activity_id = activities.id) AS comment_count FROM activities';
+
+/** Route preview is stored as `[[lat, lon, segment], …]`. */
+export function parseRoutePreview(raw: string | null): GPSPoint[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as [number, number, number][];
+    if (!Array.isArray(parsed) || parsed.length < 2) return null;
+    return parsed.map(([latitude, longitude, segmentNumber], index) => ({ latitude, longitude, segmentNumber, timestamp: index }));
+  } catch {
+    return null;
+  }
+}
+
+export function serializeRoutePreview(points: GPSPoint[], maxPoints = 150): string | null {
+  if (points.length < 2) return null;
+  const simplified = simplifyToMaxPoints(points, maxPoints);
+  return JSON.stringify(simplified.map((p) => [Number(p.latitude.toFixed(5)), Number(p.longitude.toFixed(5)), p.segmentNumber ?? 0]));
+}
+
+/** Turns a stored row into the activity the UI shows (with a route preview, never the whole recording). */
+export async function toUiActivity(db: Awaited<ReturnType<typeof getDatabase>>, row: ActivityRow): Promise<Activity> {
+  const preview = parseRoutePreview(row.route_preview);
+  // Rows saved after migration 005 carry a simplified whole-route preview, which also saves a query per row.
+  const points = preview ? [] : await db.getAllAsync<{ latitude: number; longitude: number; timestamp: number; altitude: number | null; accuracy: number | null; speed: number | null; heading: number | null; segment_number: number }>(
+    'SELECT latitude, longitude, timestamp, altitude, accuracy, speed, heading, segment_number FROM gps_points WHERE activity_id = ? ORDER BY sequence_number ASC LIMIT 20',
+    row.id,
+  );
+  return {
+    id: row.id,
+    sportType: row.sport_type === 'ride' ? 'ride' : 'running',
+    title: row.title,
+    notes: row.notes,
+    placeName: row.place_name,
+    liked: row.liked === 1,
+    commentCount: row.comment_count ?? 0,
+    startedAt: row.started_at,
+    endedAt: row.ended_at ?? undefined,
+    distanceMeters: row.distance_meters,
+    elapsedSeconds: row.elapsed_seconds,
+    movingSeconds: row.moving_seconds > 0 ? row.moving_seconds : row.elapsed_seconds,
+    stopCount: row.stop_count,
+    maxSpeedMps: row.max_speed_mps,
+    avgMovingSpeedMps: row.avg_moving_speed_mps,
+    status: row.status === 'completed' ? 'finished' : row.status as TrackingStatus,
+    points: preview ?? points.map<GPSPoint>((point) => ({
+      latitude: point.latitude,
+      longitude: point.longitude,
+      timestamp: point.timestamp,
+      altitude: point.altitude,
+      accuracy: point.accuracy,
+      speed: point.speed,
+      heading: point.heading,
+      segmentNumber: point.segment_number,
+    })),
+  };
+}
+
 export async function getActivityHistoryPaginated(limit = 20, offset = 0, userId?: string): Promise<Activity[]> {
   const db = await getDatabase();
   const rows = userId
     ? await db.getAllAsync<ActivityRow>(
-        "SELECT * FROM activities WHERE status = 'completed' AND (user_id = ? OR user_id IS NULL) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+        `${HISTORY_SELECT} WHERE status = 'completed' AND (user_id = ? OR user_id IS NULL) ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`,
         userId, limit, offset,
       )
     : await db.getAllAsync<ActivityRow>(
-        "SELECT * FROM activities WHERE status = 'completed' ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?",
+        `${HISTORY_SELECT} WHERE status = 'completed' ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`,
         limit, offset,
       );
-  return Promise.all(rows.map(async (row) => {
-    const points = await db.getAllAsync<{ latitude: number; longitude: number; timestamp: number; altitude: number | null; accuracy: number | null; speed: number | null; heading: number | null; segment_number: number }>(
-      'SELECT latitude, longitude, timestamp, altitude, accuracy, speed, heading, segment_number FROM gps_points WHERE activity_id = ? ORDER BY sequence_number ASC LIMIT 20',
-      row.id,
-    );
-    return {
-      id: row.id,
-      sportType: row.sport_type === 'ride' ? 'ride' : 'running',
-      title: row.title,
-      notes: row.notes,
-      startedAt: row.started_at,
-      endedAt: row.ended_at ?? undefined,
-      distanceMeters: row.distance_meters,
-      elapsedSeconds: row.elapsed_seconds,
-      movingSeconds: row.moving_seconds > 0 ? row.moving_seconds : row.elapsed_seconds,
-      stopCount: row.stop_count,
-      maxSpeedMps: row.max_speed_mps,
-      avgMovingSpeedMps: row.avg_moving_speed_mps,
-      status: row.status === 'completed' ? 'finished' : row.status as TrackingStatus,
-      points: points.map<GPSPoint>((point) => ({
-        latitude: point.latitude,
-        longitude: point.longitude,
-        timestamp: point.timestamp,
-        altitude: point.altitude,
-        accuracy: point.accuracy,
-        speed: point.speed,
-        heading: point.heading,
-        segmentNumber: point.segment_number,
-      })),
-    };
-  }));
+  return Promise.all(rows.map((row) => toUiActivity(db, row)));
 }
 
 export async function getActivitiesByDateRange(startMs: number, endMs: number, userId?: string): Promise<DatabaseActivity[]> {
@@ -274,6 +317,7 @@ export async function saveActivity(activity: Activity, endedAt = activity.endedA
   const db = await getDatabase();
   const now = Date.now();
   const summary = summarizeActivity(activity);
+  const windows = computeWindowBests(activity.points);
   if (typeof __DEV__ !== 'undefined' && __DEV__) {
     const issues = verifyActivityIntegrity({ ...activity, endedAt });
     if (issues.length) console.warn(`Activity ${activity.id} failed integrity checks`, issues);
@@ -284,8 +328,9 @@ export async function saveActivity(activity: Activity, endedAt = activity.endedA
         id, title, sport_type, started_at, ended_at, distance_meters, elapsed_seconds,
         moving_seconds, avg_pace_seconds_per_km, best_pace_seconds_per_km, avg_speed_mps, max_speed_mps,
         elevation_gain_meters, elevation_loss_meters, status, visibility,
-        timezone_offset_minutes, local_date, created_at, updated_at, avg_moving_speed_mps, stop_count
-      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', 'private', ?, ?, ?, ?, ?, ?)
+        timezone_offset_minutes, local_date, created_at, updated_at, avg_moving_speed_mps, stop_count,
+        best_1k_seconds, best_5k_seconds, best_10k_seconds, route_preview, metrics_version
+      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', 'private', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       ON CONFLICT(id) DO UPDATE SET
         ended_at = excluded.ended_at,
         distance_meters = excluded.distance_meters,
@@ -297,6 +342,11 @@ export async function saveActivity(activity: Activity, endedAt = activity.endedA
         max_speed_mps = excluded.max_speed_mps,
         avg_moving_speed_mps = excluded.avg_moving_speed_mps,
         stop_count = excluded.stop_count,
+        best_1k_seconds = excluded.best_1k_seconds,
+        best_5k_seconds = excluded.best_5k_seconds,
+        best_10k_seconds = excluded.best_10k_seconds,
+        route_preview = excluded.route_preview,
+        metrics_version = 1,
         elevation_gain_meters = excluded.elevation_gain_meters,
         elevation_loss_meters = excluded.elevation_loss_meters,
         timezone_offset_minutes = COALESCE(activities.timezone_offset_minutes, excluded.timezone_offset_minutes),
@@ -322,6 +372,10 @@ export async function saveActivity(activity: Activity, endedAt = activity.endedA
       now,
       summary.avgMovingSpeedMps,
       summary.stopCount,
+      windows.best1kSeconds,
+      windows.best5kSeconds,
+      windows.best10kSeconds,
+      serializeRoutePreview(activity.points),
     );
     // Finishing while paused leaves the last pause open; close it so paused time stops growing.
     await db.runAsync(
@@ -330,6 +384,7 @@ export async function saveActivity(activity: Activity, endedAt = activity.endedA
       activity.id,
     );
   });
+  await rebuildAchievements().catch((error: unknown) => console.warn('Unable to update achievements', error));
 }
 
 export async function saveActivityMetadata(activity: Pick<Activity, 'id' | 'startedAt' | 'distanceMeters' | 'elapsedSeconds' | 'status' | 'sportType'>): Promise<void> {
@@ -496,4 +551,154 @@ export async function getActiveLocalDates(userId?: string): Promise<string[]> {
     ...(userId ? [userId] : []),
   );
   return [...new Set(rows.map((row) => row.local_date ?? toLocalDateString(row.started_at)))];
+}
+
+// ---------------------------------------------------------------------------
+// Likes, comments, place names
+// ---------------------------------------------------------------------------
+
+export async function setActivityLiked(id: string, liked: boolean): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('UPDATE activities SET liked = ?, updated_at = ? WHERE id = ?', liked ? 1 : 0, Date.now(), id);
+}
+
+export type ActivityComment = { id: string; activityId: string; body: string; createdAt: number };
+
+export async function addComment(activityId: string, body: string): Promise<ActivityComment> {
+  const text = body.trim();
+  if (!text) throw new Error('Comment is empty.');
+  const db = await getDatabase();
+  const comment = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, activityId, body: text.slice(0, 500), createdAt: Date.now() };
+  await db.runAsync('INSERT INTO activity_comments (id, activity_id, body, created_at) VALUES (?, ?, ?, ?)', comment.id, activityId, comment.body, comment.createdAt);
+  return comment;
+}
+
+export async function getComments(activityId: string): Promise<ActivityComment[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ id: string; activity_id: string; body: string; created_at: number }>(
+    'SELECT * FROM activity_comments WHERE activity_id = ? ORDER BY created_at ASC',
+    activityId,
+  );
+  return rows.map((row) => ({ id: row.id, activityId: row.activity_id, body: row.body, createdAt: row.created_at }));
+}
+
+export async function deleteComment(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM activity_comments WHERE id = ?', id);
+}
+
+/** Stores the resolved place; an empty string records "looked, found nothing" so it is not asked again. */
+export async function setPlaceName(id: string, placeName: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('UPDATE activities SET place_name = ? WHERE id = ?', placeName, id);
+}
+
+// ---------------------------------------------------------------------------
+// Achievements and personal bests
+// ---------------------------------------------------------------------------
+
+const toType = (sport: string): 'ride' | 'running' => (sport === 'ride' ? 'ride' : 'running');
+
+/**
+ * Recomputes every achievement from the stored metrics, in date order. Cheap (one query, no GPS points) and
+ * idempotent, so it runs after every save, delete and backfill instead of trying to patch records incrementally.
+ */
+export async function rebuildAchievements(): Promise<void> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<ActivityRow>("SELECT * FROM activities WHERE status = 'completed'");
+  const inputs: AchievementInput[] = rows.map((row) => ({
+    id: row.id,
+    sportType: toType(row.sport_type),
+    startedAt: row.started_at,
+    localDate: row.local_date ?? toLocalDateString(row.started_at),
+    distanceMeters: row.distance_meters,
+    maxSpeedMps: row.max_speed_mps,
+    elevationGainMeters: row.elevation_gain_meters,
+    best1kSeconds: row.best_1k_seconds,
+    best5kSeconds: row.best_5k_seconds,
+    best10kSeconds: row.best_10k_seconds,
+  }));
+  const timeline = buildAchievementTimeline(inputs);
+  const now = Date.now();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM activity_achievements');
+    for (const [activityId, earned] of timeline) {
+      for (const item of earned) {
+        await db.runAsync(
+          'INSERT INTO activity_achievements (id, activity_id, kind, value, previous_value, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          `${activityId}:${item.kind}`, activityId, item.kind, item.value, item.previous, now,
+        );
+      }
+    }
+  });
+}
+
+export async function getAchievementsByActivity(): Promise<Record<string, Achievement[]>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ activity_id: string; kind: Achievement['kind']; value: number; previous_value: number | null }>(
+    'SELECT activity_id, kind, value, previous_value FROM activity_achievements',
+  );
+  const result: Record<string, Achievement[]> = {};
+  for (const row of rows) (result[row.activity_id] ??= []).push({ kind: row.kind, value: row.value, previous: row.previous_value });
+  return result;
+}
+
+export type PersonalBest = { kind: Achievement['kind']; value: number; activityId: string; startedAt: number };
+
+const BEST_COLUMN: Partial<Record<Achievement['kind'], { column: string; order: 'ASC' | 'DESC' }>> = {
+  fastest_10k: { column: 'best_10k_seconds', order: 'ASC' },
+  fastest_5k: { column: 'best_5k_seconds', order: 'ASC' },
+  fastest_1k: { column: 'best_1k_seconds', order: 'ASC' },
+  longest: { column: 'distance_meters', order: 'DESC' },
+  top_speed: { column: 'max_speed_mps', order: 'DESC' },
+  elevation: { column: 'elevation_gain_meters', order: 'DESC' },
+};
+
+/** Current personal bests for one type, using the same rules (and minimums) as the achievements. */
+export async function getPersonalBests(sportType: 'running' | 'ride'): Promise<PersonalBest[]> {
+  const db = await getDatabase();
+  const typeFilter = sportType === 'ride' ? "sport_type = 'ride'" : "sport_type != 'ride'";
+  const result: PersonalBest[] = [];
+  for (const rule of RULES[sportType]) {
+    const column = BEST_COLUMN[rule.kind];
+    if (!column) continue;
+    const row = await db.getFirstAsync<{ id: string; started_at: number; value: number }>(
+      `SELECT id, started_at, ${column.column} AS value FROM activities
+       WHERE status = 'completed' AND ${typeFilter} AND ${column.column} IS NOT NULL AND ${column.column} > 0
+       ${rule.minValue > 0 ? `AND ${column.column} >= ${rule.minValue}` : ''}
+       ORDER BY ${column.column} ${column.order}, started_at ASC LIMIT 1`,
+    );
+    if (row) result.push({ kind: rule.kind, value: row.value, activityId: row.id, startedAt: row.started_at });
+  }
+  return result;
+}
+
+/**
+ * Fills in the derived data (window bests, route preview) for activities saved before migration 005, one at a
+ * time so the UI stays responsive, then rebuilds achievements. Idempotent; returns how many rows it updated.
+ */
+export async function backfillDerivedData(options: { limit?: number; yieldMs?: number } = {}): Promise<number> {
+  const { limit = 50, yieldMs = 0 } = options;
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ id: string }>(
+    "SELECT id FROM activities WHERE status = 'completed' AND metrics_version < 1 ORDER BY started_at DESC LIMIT ?",
+    limit,
+  );
+  let updated = 0;
+  for (const { id } of rows) {
+    const route = await getRouteByActivityId(id);
+    const points: GPSPoint[] = route.map((point) => ({
+      latitude: point.latitude, longitude: point.longitude, timestamp: point.timestamp,
+      altitude: point.altitude, accuracy: point.accuracy, speed: point.speed, heading: point.heading, segmentNumber: point.segmentNumber,
+    }));
+    const windows = computeWindowBests(points);
+    await db.runAsync(
+      'UPDATE activities SET best_1k_seconds = ?, best_5k_seconds = ?, best_10k_seconds = ?, route_preview = ?, metrics_version = 1 WHERE id = ?',
+      windows.best1kSeconds, windows.best5kSeconds, windows.best10kSeconds, serializeRoutePreview(points), id,
+    );
+    updated += 1;
+    if (yieldMs >= 0) await new Promise((resolve) => setTimeout(resolve, yieldMs));
+  }
+  await rebuildAchievements();
+  return updated;
 }
