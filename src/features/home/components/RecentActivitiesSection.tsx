@@ -3,7 +3,8 @@ import { Pressable, View } from 'react-native';
 import { Skeleton } from 'panelui-native';
 import { Activity } from '../../tracking/types/tracking.types';
 import { GoogleProfile } from '../../profile/types/profile.types';
-import { ActivityCard } from '../../tracking/components/ActivityCard';
+import { ActivityCard, CardActions } from '../../tracking/components/ActivityCard';
+import { Achievement } from '../../achievements/timeline';
 import { createStyles, radii, useTheme } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
@@ -13,7 +14,7 @@ type Props = {
   activities: Activity[];
   profile: GoogleProfile | null;
   loading: boolean;
-  onSelect: (activity: Activity) => void;
+  cardFor: (activity: Activity) => CardActions & { prompt: string | null; achievements: Achievement[] };
   onSeeAll: () => void;
   onStartRun: () => void;
 };
@@ -31,7 +32,7 @@ const useStyles = createStyles((palette) => ({
   emptyAction: { color: palette.accent, fontSize: 15, fontWeight: '700', marginTop: 6, minHeight: 44, textAlignVertical: 'center' },
 }));
 
-export function RecentActivitiesSection({ activities, profile, loading, onSelect, onSeeAll, onStartRun }: Props) {
+export function RecentActivitiesSection({ activities, profile, loading, cardFor, onSeeAll, onStartRun }: Props) {
   const styles = useStyles();
   const { palette } = useTheme();
   return (
@@ -53,7 +54,7 @@ export function RecentActivitiesSection({ activities, profile, loading, onSelect
         <View style={styles.list}>
           {activities.slice(0, 3).map((activity, index) => (
             <Appear key={activity.id} index={index}>
-              <ActivityCard activity={activity} profile={profile} onPress={() => onSelect(activity)} />
+              <ActivityCard activity={activity} profile={profile} {...cardFor(activity)} />
             </Appear>
           ))}
         </View>

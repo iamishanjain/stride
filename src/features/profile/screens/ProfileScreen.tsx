@@ -3,12 +3,16 @@ import { Image, ScrollView, View } from 'react-native';
 import { GoogleSignIn } from '../components/GoogleSignIn';
 import { GoogleProfile } from '../types/profile.types';
 import { ActivityTotals } from '../../../database/repositories/ActivityRepository';
-import { averagePaceMinutesPerKilometer, formatDuration, formatPace, formatSpeedKmh } from '../../tracking/services/PaceCalculator';
-import { createStyles, radii, spacing } from '../../../ui/theme';
+import { formatDuration, paceSecondsPerKm } from '../../tracking/services/PaceCalculator';
+import { useUnits } from '../../settings/useUnits';
+import { createStyles, radii, spacing, TOUCH, useTheme } from '../../../ui/theme';
+import { Icon } from '../../../ui/Icon';
+import { PressableScale } from '../../../ui/UiComponents';
 import { Text } from '../../../ui/Text';
 import { Appear } from '../../../ui/motion';
+import { ActivityHeatmap } from '../../goals/ActivityHeatmap';
 
-type Props = { profile: GoogleProfile | null; onProfile: (profile: GoogleProfile) => void; totals: ActivityTotals; rideTotals: ActivityTotals };
+type Props = { profile: GoogleProfile | null; onProfile: (profile: GoogleProfile) => void; totals: ActivityTotals; rideTotals: ActivityTotals; onOpenRecords: () => void; onOpenSettings: () => void; onOpenDay: (date: string) => void };
 type Row = { label: string; value: string };
 
 const useStyles = createStyles((palette) => ({
@@ -22,6 +26,8 @@ const useStyles = createStyles((palette) => ({
   card: { backgroundColor: palette.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: palette.line, padding: 16, marginBottom: 20 },
   cardLabel: { color: palette.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 12 },
   sectionTitle: { color: palette.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.3, marginBottom: 12 },
+  recordsRow: { minHeight: TOUCH + 8, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, marginBottom: 20, borderRadius: radii.lg, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line },
+  recordsText: { flex: 1, color: palette.text, fontSize: 16, fontWeight: '600' },
   list: { backgroundColor: palette.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: palette.line, marginBottom: 20 },
   listKind: { color: palette.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
   row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: palette.line },
@@ -45,22 +51,24 @@ function Group({ title, rows }: { title: string; rows: Row[] }) {
   );
 }
 
-export function ProfileScreen({ profile, onProfile, totals, rideTotals }: Props) {
+export function ProfileScreen({ profile, onProfile, totals, rideTotals, onOpenRecords, onOpenSettings, onOpenDay }: Props) {
+  const { palette } = useTheme();
   const styles = useStyles();
-  const averagePace = averagePaceMinutesPerKilometer(totals.distanceMeters, totals.elapsedSeconds);
+  const units = useUnits();
+  const averagePace = paceSecondsPerKm(totals.distanceMeters, totals.elapsedSeconds);
   const runRows: Row[] = [
     { label: 'Runs', value: String(totals.count) },
-    { label: 'Distance', value: `${(totals.distanceMeters / 1000).toFixed(1)} km` },
+    { label: 'Distance', value: `${units.distance(totals.distanceMeters, 1)} ${units.distanceUnit}` },
     { label: 'Time', value: formatDuration(totals.elapsedSeconds) },
-    { label: 'Average pace', value: averagePace == null ? '--:-- /km' : `${formatPace(averagePace)} /km` },
-    { label: 'Longest run', value: `${(totals.longestDistanceMeters / 1000).toFixed(2)} km` },
+    { label: 'Average pace', value: `${units.pace(averagePace)} ${units.paceUnit}` },
+    { label: 'Longest run', value: `${units.distance(totals.longestDistanceMeters)} ${units.distanceUnit}` },
   ];
   const rideRows: Row[] = [
     { label: 'Rides', value: String(rideTotals.count) },
-    { label: 'Distance', value: `${(rideTotals.distanceMeters / 1000).toFixed(1)} km` },
+    { label: 'Distance', value: `${units.distance(rideTotals.distanceMeters, 1)} ${units.distanceUnit}` },
     { label: 'Moving time', value: formatDuration(rideTotals.elapsedSeconds) },
-    { label: 'Average speed', value: `${rideTotals.elapsedSeconds > 0 ? formatSpeedKmh(rideTotals.distanceMeters / rideTotals.elapsedSeconds) : '--'} km/h` },
-    { label: 'Longest ride', value: `${(rideTotals.longestDistanceMeters / 1000).toFixed(2)} km` },
+    { label: 'Average speed', value: `${rideTotals.elapsedSeconds > 0 ? units.speed(rideTotals.distanceMeters / rideTotals.elapsedSeconds) : '--'} ${units.speedUnit}` },
+    { label: 'Longest ride', value: `${units.distance(rideTotals.longestDistanceMeters)} ${units.distanceUnit}` },
   ];
 
   return (
@@ -83,6 +91,17 @@ export function ProfileScreen({ profile, onProfile, totals, rideTotals }: Props)
         </View>
       </Appear>
       <Appear index={2}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="Personal records" onPress={onOpenRecords} style={styles.recordsRow}>
+          <Icon name="trophy" size={22} color={palette.gold} strokeWidth={2} />
+          <Text style={styles.recordsText}>Personal records</Text>
+          <Icon name="chevron-right" size={18} color={palette.textMuted} />
+        </PressableScale>
+        <PressableScale accessibilityRole="button" accessibilityLabel="Settings" onPress={onOpenSettings} style={styles.recordsRow}>
+          <Icon name="settings" size={22} color={palette.textMuted} />
+          <Text style={styles.recordsText}>Settings</Text>
+          <Icon name="chevron-right" size={18} color={palette.textMuted} />
+        </PressableScale>
+        <ActivityHeatmap onOpenDay={onOpenDay} />
         <Text style={styles.sectionTitle}>All time</Text>
         <Group title="Running" rows={runRows} />
         {rideTotals.count > 0 && <Group title="Riding" rows={rideRows} />}

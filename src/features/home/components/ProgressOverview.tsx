@@ -3,7 +3,8 @@ import { View } from 'react-native';
 import { ActivityTotals } from '../../../database/repositories/ActivityRepository';
 import { createStyles, radii } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
-import { averagePaceMinutesPerKilometer, formatDuration, formatPace, formatSpeedKmh } from '../../tracking/services/PaceCalculator';
+import { formatDuration, paceSecondsPerKm } from '../../tracking/services/PaceCalculator';
+import { useUnits } from '../../settings/useUnits';
 
 type Props = { totals: ActivityTotals; rideTotals: ActivityTotals };
 
@@ -27,8 +28,9 @@ function Cell({ value, label }: { value: string; label: string }) {
 
 export function ProgressOverview({ totals, rideTotals }: Props) {
   const styles = useStyles();
-  const averagePace = averagePaceMinutesPerKilometer(totals.distanceMeters, totals.elapsedSeconds);
-  const rideAvgSpeed = rideTotals.elapsedSeconds > 0 ? formatSpeedKmh(rideTotals.distanceMeters / rideTotals.elapsedSeconds) : '--';
+  const units = useUnits();
+  const averagePace = paceSecondsPerKm(totals.distanceMeters, totals.elapsedSeconds);
+  const rideAvgSpeed = rideTotals.elapsedSeconds > 0 ? units.speed(rideTotals.distanceMeters / rideTotals.elapsedSeconds) : '--';
   return (
     <View>
       <View style={styles.heading}>
@@ -38,18 +40,18 @@ export function ProgressOverview({ totals, rideTotals }: Props) {
       <View style={styles.panel}>
         <Text style={styles.kind}>Running</Text>
         <View style={styles.row}>
-          <Cell value={`${(totals.distanceMeters / 1000).toFixed(1)} km`} label={`${totals.count} ${totals.count === 1 ? 'run' : 'runs'}`} />
+          <Cell value={`${units.distance(totals.distanceMeters, 1)} ${units.distanceUnit}`} label={`${totals.count} ${totals.count === 1 ? 'run' : 'runs'}`} />
           <Cell value={formatDuration(totals.elapsedSeconds)} label="Time" />
-          <Cell value={averagePace == null ? '--:--' : formatPace(averagePace)} label="Avg pace /km" />
+          <Cell value={units.pace(averagePace)} label={`Avg pace ${units.paceUnit}`} />
         </View>
         {rideTotals.count > 0 && (
           <>
             <View style={styles.divider} />
             <Text style={styles.kind}>Riding</Text>
             <View style={styles.row}>
-              <Cell value={`${(rideTotals.distanceMeters / 1000).toFixed(1)} km`} label={`${rideTotals.count} ${rideTotals.count === 1 ? 'ride' : 'rides'}`} />
+              <Cell value={`${units.distance(rideTotals.distanceMeters, 1)} ${units.distanceUnit}`} label={`${rideTotals.count} ${rideTotals.count === 1 ? 'ride' : 'rides'}`} />
               <Cell value={formatDuration(rideTotals.elapsedSeconds)} label="Moving time" />
-              <Cell value={rideAvgSpeed} label="Avg speed km/h" />
+              <Cell value={rideAvgSpeed} label={`Avg speed ${units.speedUnit}`} />
             </View>
           </>
         )}

@@ -5,6 +5,7 @@ import { toLocalDateString } from '../../../database/utils/databaseUtils';
 import { useStreak, useWeekDistances } from '../../activities/hooks/useActivityStats';
 import { getWeekDates } from '../../activities/utils/week';
 import { createStyles, radii, useTheme } from '../../../ui/theme';
+import { useUnits } from '../../settings/useUnits';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { CountUp, useReducedMotion } from '../../../ui/motion';
@@ -43,6 +44,7 @@ type Props = { selectedDate: Date; onSelect?: (date: Date) => void };
 
 export function WeeklyActivityCalendar({ selectedDate }: Props) {
   const styles = useStyles();
+  const units = useUnits();
   const { palette } = useTheme();
   // Monday-first everywhere (bars, labels, totals) so the views can never disagree.
   const weekDates = React.useMemo(() => getWeekDates(selectedDate, 1), [selectedDate]);
@@ -56,7 +58,7 @@ export function WeeklyActivityCalendar({ selectedDate }: Props) {
   });
   const weekRunMeters = weekDays.reduce((total, day) => total + day.runMeters, 0);
   const weekRideMeters = weekDays.reduce((total, day) => total + day.rideMeters, 0);
-  const weekKm = (weekRunMeters + weekRideMeters) / 1000;
+  const weekKm = Number(units.distance(weekRunMeters + weekRideMeters, 1));
   const peak = Math.max(...weekDays.map((day) => day.distanceMeters), 0);
   const today = toLocalDateString(new Date().getTime());
   const scale = (meters: number) => (peak > 0 ? Math.max(6, (meters / peak) * BAR_MAX) : 0);
@@ -68,10 +70,10 @@ export function WeeklyActivityCalendar({ selectedDate }: Props) {
           <Text style={styles.eyebrow}>This week</Text>
           <View style={styles.hero}>
             <CountUp value={weekKm} decimals={1} style={styles.heroNumber} />
-            <Text style={styles.heroUnit}>km</Text>
+            <Text style={styles.heroUnit}>{units.distanceUnit}</Text>
           </View>
           {weekRideMeters > 0 && (
-            <Text style={styles.split}>{(weekRunMeters / 1000).toFixed(1)} km running · {(weekRideMeters / 1000).toFixed(1)} km riding</Text>
+            <Text style={styles.split}>{units.distance(weekRunMeters, 1)} {units.distanceUnit} running · {units.distance(weekRideMeters, 1)} {units.distanceUnit} riding</Text>
           )}
         </View>
         {streak > 0 && (
@@ -81,7 +83,7 @@ export function WeeklyActivityCalendar({ selectedDate }: Props) {
           </View>
         )}
       </View>
-      <View style={styles.chart} accessibilityLabel={`Weekly distance ${weekKm.toFixed(1)} kilometres`}>
+      <View style={styles.chart} accessibilityLabel={`Weekly distance ${weekKm.toFixed(1)} ${units.sys === 'imperial' ? 'miles' : 'kilometres'}`}>
         {weekDays.map(({ date, dateString, distanceMeters, runMeters, rideMeters }, index) => {
           const isToday = dateString === today;
           return (
