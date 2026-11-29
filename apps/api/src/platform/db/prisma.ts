@@ -3,8 +3,9 @@ import type { Config } from '../../config/env';
 import type { Logger } from '../logging/logger';
 import { PrismaClient } from './generated/client';
 import type { Database } from './database';
+import type { DbScope, Tx, UnitOfWork } from './unit-of-work';
 
-export interface PrismaDatabase extends Database {
+export interface PrismaDatabase extends Database, UnitOfWork {
   readonly client: PrismaClient;
 }
 
@@ -41,6 +42,16 @@ export function createPrismaDatabase(
 
   return {
     client,
+    async run<T>(scope: DbScope, work: (tx: Tx) => Promise<T>): Promise<T> {
+      return client.$transaction(
+        async (tx) => {
+          // `true` = local to this transaction, so a pooled connection never leaks one request's identity into the next.
+          await tx.$executeRaw`SELECT set_config('app.scope', ${scope.kind}, true), set_config('app.user_id', ${scope.kind === 'user' ? scope.userId : ''}, true)`;
+          return work(tx);
+        },
+        { timeout: 10_000, maxWait: 5000 },
+      );
+    },
     async ping() {
       await client.$queryRaw`SELECT 1`;
     },

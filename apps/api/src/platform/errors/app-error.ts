@@ -75,6 +75,36 @@ export class RateLimitedError extends AppError {
   readonly code = 'rate_limited';
   readonly title = 'Too many requests';
 }
+export class FeatureDisabledError extends AppError {
+  readonly status = 404;
+  readonly code = 'feature_disabled';
+  readonly title = 'Feature unavailable';
+}
+export class InvalidCredentialsError extends AppError {
+  readonly status = 401;
+  readonly code = 'invalid_credentials';
+  readonly title = 'Invalid credentials';
+}
+export class MfaRequiredError extends AppError {
+  readonly status = 403;
+  readonly code = 'mfa_required';
+  readonly title = 'Multi-factor authentication required';
+}
+export class AgeConfirmationRequiredError extends AppError {
+  readonly status = 400;
+  readonly code = 'age_confirmation_required';
+  readonly title = 'Age confirmation required';
+}
+export class EmailNotVerifiedError extends AppError {
+  readonly status = 403;
+  readonly code = 'email_not_verified';
+  readonly title = 'Email not verified';
+}
+export class InvalidTokenError extends AppError {
+  readonly status = 400;
+  readonly code = 'invalid_token';
+  readonly title = 'Invalid or expired link';
+}
 export class InternalError extends AppError {
   readonly status = 500;
   readonly code = 'internal_error';

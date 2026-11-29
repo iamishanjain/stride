@@ -525,6 +525,53 @@ Not verified here (no Docker daemon or PostgreSQL available on this machine): `p
 
 Deferred to the phases they belong to: `packages/domain` extraction (Phase 2), `apps/dashboard` and `apps/admin` (Phase 6), `api-client` (Phase 3), database tables (Phases 1 to 5).
 
+### Phase 1 as built
+
+Built and verified on this machine: typecheck, lint (0 errors; 5 warnings from the security plugin on test code and a version regex), and **157 API tests** (82 of them against a real PostgreSQL 17 (embedded PGlite from `prisma dev`, with the real migration files applied and every request running as the unprivileged `stride_app` role.
+
+- **Database:** migration `0001_phase1_auth_and_flags` (12 tables, enums, constraints), row-level security with `FORCE`, `app_user_id()` / `app_is_system()`, insert-only `audit_log`, grants for `stride_app`. Mutation check done: with RLS switched off in the migration, the isolation tests fail (6 of 10), so they do detect a missing policy.
+- **Security primitives:** Argon2id + pepper + concurrency gate, zxcvbn policy, ES256 tokens, opaque refresh tokens, AES-256-GCM, TOTP with replay protection, recovery codes (27 unit tests including `alg:none`, HS256 key confusion, wrong key, unknown `kid`, wrong audience and type).
+- **Feature flags:** registry, evaluator, service with cache, `requireFlag`, `GET /v1/flags`, admin read and update with audit (ADR 0005). 11 unit and 10 integration tests.
+- **Auth:** register, verify email, login, forgot and reset password, Google and Apple (nonce), refresh with rotation and reuse detection, logout and logout-all, TOTP enrol and verify (self-service and forced-at-login for staff), recovery codes, `GET /v1/me`, web cookie with CSRF defence, rate limits (ADR 0006).
+- **Admin accounts:** `npm run admin:create -- --email ... --name ... [--role admin|superadmin|moderator]` (operator only; there is no HTTP route that creates staff, and a test asserts it).
+- **Attack tests that pass:** token tampering, forged algorithm, refresh reuse and simultaneous refresh, lockout and unlock, account-enumeration equality (register, login, forgot), **login timing equalisation** (unknown email vs wrong password, ratio measured at about 1.0 after a fix: before it, an unknown email answered in half the time), CSRF and wrong-origin cookies, mass-assignment rejection, role re-read per request, suspended account cut off immediately, RLS isolation, audit log append-only, CORS and security headers, rate-limit 429.
+
+**Found and fixed while testing:** (1) an unknown email returned about twice as fast as a wrong password because it skipped the failure bookkeeping, a real enumeration timing leak; both paths now run the same queries and writes. (2) A password made of the user's own name with digits in between was accepted by zxcvbn; the policy now rejects passwords that contain the user's name or email local part.
+
+**Not verified (be aware):** real Google and Apple token verification and real SES sending (only fakes: needs real client ids, an Apple service id and a verified SES domain); the Docker image and the CI workflow (first run on push); behaviour with more than one database connection under concurrency; the in-memory rate limits with more than one instance (see `docs/security/accepted-risks.md`). Privacy policy and terms are still not written and block launch. The mobile app is not connected to the API yet (Phase 3).
+
+**What we did not do (by design):** account deletion and export, notifications beyond the two emails, social features, app attestation, scheduled cleanup of expired rows (Phase 2), the dashboards (Phase 6).
+
+### Feature flags (cross-cutting, built in Phase 1, used by every later phase)
+
+Every user-facing capability ships behind a flag, so we can turn it on or off per **client** (mobile, dashboard, admin), **platform** (iOS, Android, web), **role**, **app version**, **percentage of users** or **named users**, without a release. This answers "where to show and where not", and gives us an instant kill switch.
+
+- **Registry in code** (`apps/api/src/modules/flags/flag.registry.ts`): every flag is declared once, with a typed key, description, owner, kind (`release`, `ops` kill switch or `permission`), default, and whether clients may read it. Unknown keys always evaluate to **off**; a typo can never switch something on.
+- **Rules in the database** (`feature_flags` table): master switch, rollout percent (sticky: the same user always lands in the same bucket), allowed clients, platforms, roles, minimum app version, allow-list and deny-list of users. A row overrides the registry default.
+- **One evaluator**, pure and unit-tested. Order: deny-list, master switch, client, platform, role, minimum version, allow-list (skips rollout), then rollout bucket.
+- **Server enforcement:** `requireFlag('auth.google')` on routes. A disabled feature answers `404 feature_disabled`, so hiding a button is never the only protection.
+- **Client visibility:** `GET /v1/flags` returns the evaluated flags the caller may see (it works before login, using the `X-Stride-Client`, `X-Stride-Platform` and `X-Stride-App-Version` headers). The mobile app and both dashboards render UI from that, never from hard-coded checks.
+- **Operations:** admins read and change flags through `GET /v1/admin/flags` and `PUT /v1/admin/flags/:key` (admin role + MFA session, every change audited with who, what and why). Rules are cached for 15 seconds, so a kill switch takes effect almost immediately.
+- **Lifecycle:** each flag has an owner and an intended removal once a feature is fully rolled out; a test fails if a flag is used in code but missing from the registry.
+
+### Phase 1 in detail (Auth and security core)
+
+| Work item            | Notes                                                                                                                                                                                                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schema and migration | `users`, `auth_identities`, `password_credentials`, `email_tokens`, `auth_nonces`, `mfa_totp`, `mfa_recovery_codes`, `sessions`, `devices`, `consents`, `audit_log`, `feature_flags`. Hand-written SQL in the migration: row-level security with `FORCE`, `audit_log` insert-only for the app role, grants for the non-owner `stride_app` role |
+| Feature flags        | Registry, evaluator, repository, service with cache, `requireFlag`, `GET /v1/flags`, admin flag endpoints                                                                                                                                                                                                                                      |
+| Security primitives  | Argon2id with pepper and concurrency guard, password policy (zxcvbn), JWT (ES256, `kid`) sign and verify, opaque refresh tokens (SHA-256 at rest), AES-256-GCM for TOTP secrets, TOTP with replay protection, constant-time comparison                                                                                                         |
+| Sign-in              | Google and Apple ID-token verification with server nonce; email and password register, login, verify email, forgot and reset password; no account enumeration; lockout with back-off; no automatic linking between providers                                                                                                                   |
+| Sessions             | Rotating refresh tokens with reuse detection (family revocation), absolute lifetimes (admin 8 h), logout and logout-all, per-request session and role re-check, web refresh in an `HttpOnly` cookie with Origin and custom-header CSRF defence                                                                                                 |
+| MFA                  | TOTP enrol, confirm, verify; hashed recovery codes; mandatory for admin and moderator accounts; step-up login challenge                                                                                                                                                                                                                        |
+| Admin accounts       | Created only by an operator script (`npm run admin:create`), never by public sign-up; MFA enrolment forced at first login                                                                                                                                                                                                                      |
+| Email                | `EmailSender` port with an SES (Mumbai) adapter and a log/in-memory adapter for development and tests                                                                                                                                                                                                                                          |
+| Audit                | Append-only audit trail for every sign-in event, token reuse, password change, MFA event and flag change                                                                                                                                                                                                                                       |
+| Rate limits          | Per-IP limits on every auth route, stricter on login, reset and register                                                                                                                                                                                                                                                                       |
+| Tests                | Real PostgreSQL (including RLS through the non-owner role) for the full flows; a security suite: token attacks (tampered, expired, wrong audience or issuer, `alg:none`, wrong key), refresh reuse, lockout, enumeration equality, CSRF, role re-read, RLS isolation, flag evaluation and enforcement                                          |
+
+Out of Phase 1 (by design): social login linking, account deletion and export, push or email notifications beyond verification and reset, app attestation, the dashboards, mobile app changes (the app is not switched over until Phase 3).
+
 ---
 
 ## 15. Environment variables (API)

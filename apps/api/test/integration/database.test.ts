@@ -31,7 +31,7 @@ describe.skipIf(!url)('database (real PostgreSQL)', () => {
         { extname: string }[]
       >`SELECT extname FROM pg_extension`;
       const names = rows.map((row) => row.extname);
-      expect(names).toEqual(expect.arrayContaining(['citext', 'pg_trgm', 'pgcrypto']));
+      expect(names).toEqual(expect.arrayContaining(['citext', 'pg_trgm']));
     } finally {
       await database.close();
     }

@@ -1,0 +1,18 @@
+# ADR 0006: Authentication, sessions and second factor
+
+Status: accepted (2026-11-30), built in Phase 1. Details of the threat model are in `docs/backend-plan.md` sections 8 and 9.
+
+## Decisions
+
+1. **Access token**: ES256 JWT, 10 minutes, header `typ: at+jwt` and a `kid`, claims `sub`, `sid`, `cl` (client), `amr`. Verification pins algorithm, issuer, audience and type, so `alg: none`, HS256 key confusion and unknown keys fail. The **role is not in the token**: every request re-reads the user's status and role and checks the session, so a demotion, suspension or logout takes effect at once. Keys rotate through `JWT_KEY_ID` and `JWT_PUBLIC_KEYS`.
+2. **Refresh token**: opaque 256-bit random value, SHA-256 at rest, **single use**. Each refresh spends one row and creates the next in the same _family_. Presenting a spent token revokes the whole family (reuse detection); the spend is a conditional update, so two simultaneous requests cannot both win. A family has an absolute end that refreshing never extends (90 days; 8 hours for staff).
+3. **Mobile vs web**: mobile receives the refresh token in the response body (to be kept in the OS keychain). Web clients receive it only as an `HttpOnly`, `SameSite=Strict` cookie (`__Host-` prefixed in production) and never in a body. Cookie-authenticated requests also need the `X-Stride-CSRF` header and, if present, an allow-listed `Origin`. A token only works where it was issued (body for mobile, cookie for web).
+4. **Providers**: Google and Apple ID tokens are verified (signature, issuer, audience, expiry) and must carry a **server-issued, single-use nonce** (stored as a hash, burnt on use, 10 minute life). Accounts are keyed by the provider's `sub`. **No automatic linking**: a provider account is never merged into a password account with the same email.
+5. **Passwords**: Argon2id with an HMAC pepper (ADR 0004), zxcvbn strength check without composition rules, 12 to 128 characters. Login does the same work for known, unknown and locked accounts (dummy hash verification, equal database statements, a measured timing test); one generic error. Lockout after 5 failures with doubling back-off up to 1 hour. Registration and "forgot password" always answer identically; the real owner is emailed. Email must be verified before first password sign-in; reset links are single use, 30 minutes, supersede older links, and sign out every session.
+6. **Second factor**: TOTP (RFC 6238, 30 s, one step of drift). Secrets are AES-256-GCM encrypted at rest; each accepted step is recorded atomically so a code works once; ten recovery codes, Argon2id-hashed, each single use. Failed guesses are limited per account. **Mandatory for staff** (admin, moderator, superadmin): they get a challenge token and cannot obtain a session until they have enrolled and passed it. Any user with a confirmed authenticator must pass it, whichever method they signed in with. Admin sessions carry `amr: ["mfa"]` and admin routes require it.
+7. **Staff accounts** are created only by an operator (`npm run admin:create`), never by HTTP. Staff sign in through the admin client with password and authenticator only (no providers).
+8. **Database isolation**: every request runs in a transaction that tells PostgreSQL who is asking (`app.scope`, `app.user_id`), and row-level security with `FORCE` makes the database itself refuse cross-user access. The API connects as a non-owner role without DDL rights. The `audit_log` is insert-only for that role. System scope (sign-in, refresh, admin) is only ever chosen in server code, never from request data.
+
+## Not decided here / known limits
+
+See `docs/security/accepted-risks.md` (in-memory rate limiting, second-factor attempt limiter and flag cache are per instance).

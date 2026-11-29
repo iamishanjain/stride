@@ -55,6 +55,17 @@ export function nodeConfig({ tsconfigRootDir }) {
             patterns: [
               { group: ['express', 'express/*'], message: 'Services must not know about HTTP.' },
               {
+                group: [
+                  '@prisma/client',
+                  '@prisma/client/*',
+                  '**/db/generated',
+                  '**/db/generated/*',
+                  '**/platform/db/prisma',
+                ],
+                message:
+                  'Services get a Tx from the unit of work and call repositories; Prisma stays inside *.repository.ts.',
+              },
+              {
                 group: ['**/*.controller', '**/*.routes'],
                 message: 'Services must not import controllers or routes.',
               },
@@ -71,7 +82,14 @@ export function nodeConfig({ tsconfigRootDir }) {
           {
             patterns: [
               {
-                group: ['**/*.repository', 'drizzle-orm', 'drizzle-orm/*', 'postgres'],
+                group: [
+                  '**/*.repository',
+                  '@prisma/client',
+                  '@prisma/client/*',
+                  '**/db/generated',
+                  '**/db/generated/*',
+                  '**/platform/db/prisma',
+                ],
                 message: 'Controllers talk to services, never to the database.',
               },
             ],

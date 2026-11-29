@@ -1,6 +1,6 @@
 {
   "extends": "@stride/config-typescript/node.json",
   "compilerOptions": { "rootDir": ".", "types": ["node"] },
-  "include": ["src", "test", "*.config.*", "prisma.config.ts"],
+  "include": ["src", "test", "scripts", "*.config.*", "prisma.config.ts"],
   "exclude": ["src/platform/db/generated"]
 }

@@ -11,6 +11,12 @@ export const TEST_ENV: NodeJS.ProcessEnv = {
   DATABASE_URL: 'postgresql://user:secret@localhost:5432/stride_test',
   WEB_ORIGINS: 'https://app.example.com',
   LOG_LEVEL: 'silent',
+  PASSWORD_PEPPER: 'test-pepper-0123456789abcdef-0123456789',
+  MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  IP_HASH_SALT: 'test-ip-salt-0123456789',
+  // Cheap hashing keeps the suite fast; production uses the real cost (validated in env.test.ts).
+  ARGON2_MEMORY_KIB: '4096',
+  ARGON2_TIME_COST: '2',
 };
 
 export class FakeDatabase implements DatabaseHealth {

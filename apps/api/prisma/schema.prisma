@@ -16,3 +16,249 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+// ---------------------------------------------------------------------------
+// Phase 1: identity, sessions, security, audit and feature flags
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  user
+  moderator
+  admin
+  superadmin
+}
+
+enum UserStatus {
+  active
+  suspended
+  pending_deletion
+  deleted
+}
+
+enum AuthProvider {
+  google
+  apple
+  password
+}
+
+enum ClientKind {
+  mobile
+  dashboard
+  admin
+}
+
+enum EmailTokenPurpose {
+  verify_email
+  reset_password
+}
+
+model User {
+  id               String     @id @db.Uuid
+  displayName      String     @map("display_name") @db.VarChar(80)
+  username         String?    @db.VarChar(30)
+  usernameLower    String?    @unique @map("username_lower") @db.VarChar(30)
+  locale           String     @default("en") @db.VarChar(16)
+  ageConfirmedAt   DateTime?  @map("age_confirmed_at") @db.Timestamptz(3)
+  role             UserRole   @default(user)
+  status           UserStatus @default(active)
+  /** Moderators and admins must have TOTP; enforced at login. */
+  mfaRequired      Boolean    @default(false) @map("mfa_required")
+  lastSeenAt       DateTime?  @map("last_seen_at") @db.Timestamptz(3)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  identities       AuthIdentity[]
+  credential       PasswordCredential?
+  totp             MfaTotp?
+  recoveryCodes    MfaRecoveryCode[]
+  sessions         Session[]
+  devices          Device[]
+  consents         Consent[]
+  emailTokens      EmailToken[]
+
+  @@map("users")
+}
+
+model AuthIdentity {
+  id                String       @id @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  provider          AuthProvider
+  /** The provider's stable subject. For `password` it is the normalised email. Identity is never the email alone. */
+  providerSubject   String       @map("provider_subject") @db.VarChar(255)
+  email             String?      @db.VarChar(320)
+  emailNormalized   String?      @map("email_normalized") @db.VarChar(320)
+  emailVerifiedAt   DateTime?    @map("email_verified_at") @db.Timestamptz(3)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@index([userId])
+  @@index([emailNormalized])
+  @@map("auth_identities")
+}
+
+model PasswordCredential {
+  userId          String    @id @map("user_id") @db.Uuid
+  passwordHash    String    @map("password_hash")
+  hashVersion     Int       @default(1) @map("hash_version")
+  failedAttempts  Int       @default(0) @map("failed_attempts")
+  lockedUntil     DateTime? @map("locked_until") @db.Timestamptz(3)
+  mustChange      Boolean   @default(false) @map("must_change")
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_credentials")
+}
+
+model EmailToken {
+  id         String            @id @db.Uuid
+  userId     String            @map("user_id") @db.Uuid
+  purpose    EmailTokenPurpose
+  /// SHA-256 of the token. The token itself is only ever in the email.
+  tokenHash  String            @unique @map("token_hash") @db.VarChar(64)
+  expiresAt  DateTime          @map("expires_at") @db.Timestamptz(3)
+  usedAt     DateTime?         @map("used_at") @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("email_tokens")
+}
+
+/// Server-issued, single-use nonces that bind a provider sign-in to one request (replay protection).
+model AuthNonce {
+  /// SHA-256 of the nonce.
+  hash       String    @id @db.VarChar(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("auth_nonces")
+}
+
+model MfaTotp {
+  userId           String    @id @map("user_id") @db.Uuid
+  /// AES-256-GCM encrypted base32 secret (`v1.iv.tag.ciphertext`).
+  secretEncrypted  String    @map("secret_encrypted")
+  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  /// Highest accepted 30-second step: a code can never be used twice.
+  lastUsedStep     BigInt?   @map("last_used_step")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mfa_totp")
+}
+
+model MfaRecoveryCode {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// Argon2id hash of the code.
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
+}
+
+/// One row per refresh-token generation. All generations of one login share `familyId`; the family is the "session".
+model Session {
+  id                String     @id @db.Uuid
+  userId            String     @map("user_id") @db.Uuid
+  familyId          String     @map("family_id") @db.Uuid
+  deviceId          String?    @map("device_id") @db.Uuid
+  client            ClientKind
+  refreshTokenHash  String     @unique @map("refresh_token_hash") @db.VarChar(64)
+  rotatedFrom       String?    @map("rotated_from") @db.Uuid
+  rotatedAt         DateTime?  @map("rotated_at") @db.Timestamptz(3)
+  /// Absolute end of the whole family: refreshing never extends past it.
+  familyExpiresAt   DateTime   @map("family_expires_at") @db.Timestamptz(3)
+  expiresAt         DateTime   @map("expires_at") @db.Timestamptz(3)
+  revokedAt         DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  revokedReason     String?    @map("revoked_reason") @db.VarChar(64)
+  amr               String[]
+  ipHash            String?    @map("ip_hash") @db.VarChar(64)
+  userAgent         String?    @map("user_agent") @db.VarChar(256)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("sessions")
+}
+
+model Device {
+  id          String   @id @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  platform    String   @db.VarChar(16)
+  appVersion  String?  @map("app_version") @db.VarChar(32)
+  osVersion   String?  @map("os_version") @db.VarChar(32)
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("devices")
+}
+
+model Consent {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  kind        String    @db.VarChar(32)
+  version     String    @db.VarChar(32)
+  grantedAt   DateTime  @default(now()) @map("granted_at") @db.Timestamptz(3)
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
+  @@map("consents")
+}
+
+/// Append-only. The application database role can INSERT and SELECT here, never UPDATE or DELETE.
+model AuditLog {
+  id           String   @id @db.Uuid
+  at           DateTime @default(now()) @db.Timestamptz(3)
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorRole    String?  @map("actor_role") @db.VarChar(16)
+  action       String   @db.VarChar(64)
+  entity       String   @db.VarChar(32)
+  entityId     String?  @map("entity_id") @db.VarChar(64)
+  ipHash       String?  @map("ip_hash") @db.VarChar(64)
+  userAgent    String?  @map("user_agent") @db.VarChar(256)
+  reason       String?  @db.VarChar(500)
+  /// Never holds coordinates, tokens, passwords or email addresses.
+  metadata     Json?
+
+  @@index([at])
+  @@index([actorUserId, at])
+  @@index([action, at])
+  @@map("audit_log")
+}
+
+/// Per-flag rules. A row overrides the default declared in the code registry. Unknown keys are always off.
+model FeatureFlag {
+  key              String   @id @db.VarChar(64)
+  enabled          Boolean  @default(false)
+  rolloutPercent   Int      @default(100) @map("rollout_percent")
+  allowClients     String[] @map("allow_clients")
+  allowPlatforms   String[] @map("allow_platforms")
+  allowRoles       String[] @map("allow_roles")
+  minAppVersion    String?  @map("min_app_version") @db.VarChar(32)
+  allowUserIds     String[] @map("allow_user_ids")
+  denyUserIds      String[] @map("deny_user_ids")
+  note             String?  @db.VarChar(500)
+  updatedBy        String?  @map("updated_by") @db.Uuid
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("feature_flags")
+}

@@ -1,4 +1,4 @@
-import express, { type Express } from 'express';
+import express, { type Express, type Router } from 'express';
 import pinoHttp from 'pino-http';
 import type { Config } from './config/env';
 import { HealthController } from './modules/health/health.controller';
@@ -14,13 +14,15 @@ export interface AppDependencies {
   readonly config: Config;
   readonly logger: Logger;
   readonly healthService: HealthService;
+  /** The versioned API, built by `createV1`. Omitted in tests that only need health and the platform. */
+  readonly v1?: Router;
 }
 
 /**
  * Builds the Express app. It has no side effects (it does not listen or connect), so tests can create as many as they like.
  * Middleware order matters: id and headers first, then logging, CORS, guards and body parsing, then routes, then errors.
  */
-export function createApp({ config, logger, healthService }: AppDependencies): Express {
+export function createApp({ config, logger, healthService, v1 }: AppDependencies): Express {
   const app = express();
   app.disable('x-powered-by');
   app.disable('etag');
@@ -49,7 +51,7 @@ export function createApp({ config, logger, healthService }: AppDependencies): E
   app.use(...requestGuards(config));
 
   app.use(healthRoutes(new HealthController(healthService)));
-  // Versioned business routes mount here: app.use('/v1', v1Router) (added phase by phase).
+  if (v1) app.use('/v1', v1);
 
   app.use(notFound);
   app.use(errorHandler(logger));

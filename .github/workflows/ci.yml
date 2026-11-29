@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_USER: stride
           POSTGRES_PASSWORD: ci_only_password
@@ -54,7 +54,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Proves the migrations apply with Prisma's own runner...
       - run: npm run prisma:migrate:deploy --workspace @stride/api
+      # ...then the test setup (apps/api/test/global-setup.ts) rebuilds an empty schema, creates the unprivileged
+      # `stride_app` role the way infra does, applies the same migration files, and runs every suite through that role,
+      # so row-level security and the insert-only audit log are exercised exactly as in production.
       - run: npm test --workspace @stride/api
 
   security:
