@@ -1,6 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { palette } from '../../ui/theme';
+import { Pressable, View } from 'react-native';
+import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import { createStyles, TOUCH, useTheme } from '../../ui/theme';
+import { Text } from '../../ui/Text';
+import { Icon, IconName } from '../../ui/Icon';
+import { tap, useReducedMotion } from '../../ui/motion';
 import { AppTab } from './tabs.types';
 
 type Props = {
@@ -8,46 +12,60 @@ type Props = {
   onChange: (tab: AppTab) => void;
 };
 
-const tabs = [
-  ['Home', '⌂'],
-  ['Map', '◇'],
-  ['Record', '●'],
-  ['Feed', '▤'],
-  ['Profile', '○'],
-] as const;
+const tabs: AppTab[] = ['Home', 'Map', 'Record', 'Feed', 'Profile'];
+const icons: Record<Exclude<AppTab, 'Record'>, IconName> = { Home: 'home', Map: 'map', Feed: 'list', Profile: 'user' };
+const INDICATOR_WIDTH = 24;
+
+const useStyles = createStyles((palette) => ({
+  bar: { height: 72, backgroundColor: palette.surface, borderTopWidth: 1, borderTopColor: palette.line, flexDirection: 'row', alignItems: 'center' },
+  tab: { flex: 1, height: 72, alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: TOUCH },
+  label: { fontSize: 11, lineHeight: 14, fontWeight: '600', color: palette.textMuted },
+  labelActive: { color: palette.text },
+  recordSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  record: { width: 56, height: 56, borderRadius: 28, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' },
+  indicator: { position: 'absolute', top: 0, left: 0, width: INDICATOR_WIDTH, height: 3, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, backgroundColor: palette.accent },
+}));
 
 export function BottomNavigation({ activeTab, onChange }: Props) {
+  const styles = useStyles();
+  const { palette } = useTheme();
+  const reduce = useReducedMotion();
+  const [width, setWidth] = React.useState(0);
+  const slot = width / tabs.length;
+  const index = tabs.indexOf(activeTab);
+  const indicator = useAnimatedStyle(() => {
+    const x = index * slot + (slot - INDICATOR_WIDTH) / 2;
+    return {
+      opacity: activeTab === 'Record' || slot === 0 ? 0 : 1,
+      transform: [{ translateX: reduce ? x : withSpring(x, { damping: 18, stiffness: 220 }) }],
+    };
+  });
+
   return (
-    <View style={styles.bottomNav}>
-      {tabs.map(([tab, icon]) => {
+    <View style={styles.bar} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} accessibilityRole="tablist">
+      <Animated.View style={[styles.indicator, indicator]} />
+      {tabs.map((tab) => {
         const active = activeTab === tab;
+        const select = () => {
+          if (tab !== activeTab) tap();
+          onChange(tab);
+        };
         if (tab === 'Record') {
           return (
-            <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={styles.recordTab}>
-              <View style={styles.recordButtonOuter}><View style={styles.recordButton}><View style={styles.recordButtonRing} /></View></View>
-            </Pressable>
+            <View key={tab} style={styles.recordSlot}>
+              <Pressable accessibilityRole="tab" accessibilityLabel="Record an activity" accessibilityState={{ selected: active }} onPress={select} style={styles.record}>
+                <Icon name="plus" size={26} color={palette.textOnAccent} strokeWidth={2.4} />
+              </Pressable>
+            </View>
           );
         }
         return (
-          <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={styles.navTab}>
-            <Text style={[styles.navIcon, active && styles.navIconActive]}>{icon}</Text>
-            <Text style={[styles.navLabel, active && styles.navLabelActive]}>{tab}</Text>
+          <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={select} style={styles.tab}>
+            <Icon name={icons[tab]} size={24} color={active ? palette.text : palette.textMuted} strokeWidth={active ? 2.2 : 1.8} />
+            <Text style={[styles.label, active && styles.labelActive]}>{tab}</Text>
           </Pressable>
         );
       })}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  bottomNav: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 96, backgroundColor: '#171A18', borderTopWidth: 1, borderTopColor: '#252A26', flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 8, paddingBottom: 10 },
-  navTab: { flex: 1, height: 66, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  navIcon: { color: palette.textInverseMuted, fontSize: 22, lineHeight: 24 },
-  navIconActive: { color: palette.coral },
-  navLabel: { color: palette.textInverseMuted, fontSize: 11, fontWeight: '700' },
-  navLabelActive: { color: palette.coral },
-  recordTab: { flex: 1, height: 96, alignItems: 'center', marginTop: -28 },
-  recordButtonOuter: { width: 92, height: 92, borderRadius: 46, backgroundColor: palette.ink, alignItems: 'center', justifyContent: 'center' },
-  recordButton: { width: 82, height: 82, borderRadius: 41, backgroundColor: '#FF5A24', alignItems: 'center', justifyContent: 'center' },
-  recordButtonRing: { width: 42, height: 42, borderRadius: 21, borderWidth: 4, borderColor: '#F8FAF7' },
-});

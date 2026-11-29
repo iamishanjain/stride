@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import { GoogleProfile } from '../types/profile.types';
-import { palette, radii } from '../../../ui/theme';
+import { radii, useTheme } from '../../../ui/theme';
+import { Text } from '../../../ui/Text';
 import { PressableScale } from '../../../ui/UiComponents';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export function GoogleSignIn({ profile, onProfile }: Props) {
+  const { palette } = useTheme();
   const [request, response, promptAsync] = Google.useAuthRequest({
     androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ?? 'dummy-android-client-id.apps.googleusercontent.com',
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? 'dummy-ios-client-id.apps.googleusercontent.com',
@@ -47,13 +49,13 @@ export function GoogleSignIn({ profile, onProfile }: Props) {
         {profile.photo ? (
           <Image source={{ uri: profile.photo }} style={{ width: 42, height: 42, borderRadius: 21 }} />
         ) : (
-          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: palette.lime, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: palette.ink, fontWeight: '900' }}>{profile.name.charAt(0).toUpperCase()}</Text>
+          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: palette.surface, fontWeight: '900' }}>{profile.name.charAt(0).toUpperCase()}</Text>
           </View>
         )}
         <View>
-          <Text style={{ color: '#F3F7F4', fontWeight: '700' }}>{profile.name}</Text>
-          <Text style={{ color: '#8D9A92', fontSize: 12 }}>{profile.email}</Text>
+          <Text style={{ color: palette.text, fontWeight: '700' }}>{profile.name}</Text>
+          <Text style={{ color: palette.textMuted, fontSize: 12 }}>{profile.email}</Text>
         </View>
       </View>
     );
@@ -63,9 +65,9 @@ export function GoogleSignIn({ profile, onProfile }: Props) {
     <PressableScale
       disabled={!request}
       onPress={() => void promptAsync()}
-      style={{ height: 44, borderRadius: radii.pill, borderWidth: 1, borderColor: palette.lineDark, paddingHorizontal: 16, justifyContent: 'center' }}
+      style={{ height: 44, borderRadius: radii.pill, borderWidth: 1, borderColor: palette.line, paddingHorizontal: 16, justifyContent: 'center' }}
     >
-      <Text style={{ color: palette.textInverse, fontWeight: '800' }}>Sign in with Google</Text>
+      <Text style={{ color: palette.text, fontWeight: '800' }}>Sign in with Google</Text>
     </PressableScale>
   );
 }

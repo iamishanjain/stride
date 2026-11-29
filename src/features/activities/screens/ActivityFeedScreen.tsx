@@ -1,35 +1,68 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { Activity } from '../../tracking/types/tracking.types';
-import { palette, spacing } from '../../../ui/theme';
+import { GoogleProfile } from '../../profile/types/profile.types';
+import { ActivityTotals } from '../../../database/repositories/ActivityRepository';
+import { ActivityCard } from '../../tracking/components/ActivityCard';
+import { createStyles, radii, spacing, useTheme } from '../../../ui/theme';
+import { Text } from '../../../ui/Text';
+import { Icon } from '../../../ui/Icon';
+import { Appear } from '../../../ui/motion';
 
-export function ActivityFeedScreen({ activities, onSelect }: { activities: Activity[]; onSelect: (activity: Activity) => void }) {
+type Props = {
+  activities: Activity[];
+  profile: GoogleProfile | null;
+  totals: ActivityTotals;
+  rideTotals: ActivityTotals;
+  onSelect: (activity: Activity) => void;
+};
+
+const useStyles = createStyles((palette) => ({
+  content: { paddingHorizontal: spacing.lg, paddingTop: 16, paddingBottom: 104, flexGrow: 1 },
+  title: { color: palette.text, fontSize: 30, lineHeight: 36, fontWeight: '800', letterSpacing: -0.8 },
+  subtitle: { color: palette.textMuted, fontSize: 15, marginTop: 2, marginBottom: 20 },
+  separator: { height: 12 },
+  empty: { alignItems: 'center', padding: 32, marginTop: 24, borderRadius: radii.lg, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line },
+  emptyMark: { width: 56, height: 56, borderRadius: 28, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  emptyTitle: { color: palette.text, fontSize: 18, fontWeight: '700' },
+  emptyText: { color: palette.textMuted, fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 6 },
+}));
+
+export function ActivityFeedScreen({ activities, profile, totals, rideTotals, onSelect }: Props) {
+  const styles = useStyles();
+  const { palette } = useTheme();
+  const totalDistance = (totals.distanceMeters + rideTotals.distanceMeters) / 1000;
+  const counts = [
+    totals.count ? `${totals.count} ${totals.count === 1 ? 'run' : 'runs'}` : null,
+    rideTotals.count ? `${rideTotals.count} ${rideTotals.count === 1 ? 'ride' : 'rides'}` : null,
+  ].filter(Boolean).join(' · ') || '0 activities';
+
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Recent Activity</Text>
-      {activities.map((activity) => (
-        <Pressable key={activity.id} accessibilityRole="button" onPress={() => onSelect(activity)} style={styles.card}>
-          <View style={styles.icon}><Text style={styles.iconText}>●</Text></View>
-          <View style={styles.main}>
-            <Text style={styles.meta}>{new Date(activity.startedAt).toLocaleDateString()}</Text>
-            <Text style={styles.distance}>{(activity.distanceMeters / 1000).toFixed(1)} km</Text>
-          </View>
-          <View style={styles.arrow}><Text style={styles.arrowText}>→</Text></View>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <FlatList
+      data={activities}
+      keyExtractor={(activity) => activity.id}
+      contentContainerStyle={styles.content}
+      ItemSeparatorComponent={() => <View style={styles.separator} />}
+      initialNumToRender={6}
+      windowSize={7}
+      ListHeaderComponent={(
+        <View>
+          <Text style={styles.title}>Activity</Text>
+          <Text style={styles.subtitle}>{counts} · {totalDistance.toFixed(1)} km total</Text>
+        </View>
+      )}
+      ListEmptyComponent={(
+        <View style={styles.empty}>
+          <View style={styles.emptyMark}><Icon name="run" size={26} color={palette.accent} /></View>
+          <Text style={styles.emptyTitle}>No activities recorded yet</Text>
+          <Text style={styles.emptyText}>Record a run or a ride to add distance, pace or speed, and route details to your training log.</Text>
+        </View>
+      )}
+      renderItem={({ item, index }) => (
+        <Appear index={index}>
+          <ActivityCard activity={item} profile={profile} onPress={() => onSelect(item)} />
+        </Appear>
+      )}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  content: { paddingHorizontal: spacing.lg, paddingTop: 18, paddingBottom: 118, flexGrow: 1 },
-  title: { color: palette.textInverse, fontSize: 27, lineHeight: 34, fontWeight: '900', letterSpacing: -0.7, marginBottom: 16 },
-  card: { minHeight: 112, borderRadius: 20, backgroundColor: '#2A1D1A', borderWidth: 1, borderColor: '#8A4A35', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 16, marginBottom: 10 },
-  icon: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#171A17', borderWidth: 1, borderColor: '#343A35', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  iconText: { color: palette.coral, fontSize: 27 },
-  main: { flex: 1 },
-  meta: { color: '#B5ACA6', fontSize: 14, fontWeight: '700', marginBottom: 8 },
-  distance: { color: palette.textInverse, fontSize: 27, lineHeight: 32, fontWeight: '900' },
-  arrow: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: '#D4D9D4', alignItems: 'center', justifyContent: 'center' },
-  arrowText: { color: palette.textInverse, fontSize: 26, lineHeight: 2 },
-});

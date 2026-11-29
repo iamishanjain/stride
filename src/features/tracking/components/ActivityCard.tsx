@@ -1,65 +1,73 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, View } from 'react-native';
 import { Activity } from '../types/tracking.types';
 import { GoogleProfile } from '../../profile/types/profile.types';
-import { formatPace } from '../services/ActivityAnalytics';
-import { palette, radii } from '../../../ui/theme';
+import { activityTitle, describeActivity } from '../services/ActivityFormat';
+import { createStyles, radii, useTheme } from '../../../ui/theme';
+import { Text } from '../../../ui/Text';
+import { Icon } from '../../../ui/Icon';
 import { PressableScale } from '../../../ui/UiComponents';
+import { RouteThumbnail } from '../../../ui/RouteThumbnail';
 
-type Props = {
-  activity: Activity;
-  profile: GoogleProfile | null;
-  onPress: () => void;
-};
+type Props = { activity: Activity; profile: GoogleProfile | null; onPress: () => void };
 
-export function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-    : `${minutes}:${String(secs).padStart(2, '0')}`;
-}
+const useStyles = createStyles((palette) => ({
+  card: { backgroundColor: palette.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: palette.line, overflow: 'hidden' },
+  header: { flexDirection: 'row', alignItems: 'center', padding: 16, paddingBottom: 12, gap: 12 },
+  avatar: { width: 40, height: 40, borderRadius: 20 },
+  avatarFallback: { width: 40, height: 40, borderRadius: 20, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: palette.accent, fontSize: 16, fontWeight: '700' },
+  who: { flex: 1 },
+  name: { color: palette.text, fontSize: 15, fontWeight: '600' },
+  when: { color: palette.textMuted, fontSize: 13, marginTop: 1 },
+  typeBadge: { width: 32, height: 32, borderRadius: 16, backgroundColor: palette.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  title: { color: palette.text, fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.3, paddingHorizontal: 16 },
+  stats: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 },
+  stat: { flex: 1 },
+  label: { color: palette.textMuted, fontSize: 12, fontWeight: '500' },
+  value: { color: palette.text, fontSize: 20, lineHeight: 26, fontWeight: '700', marginTop: 2 },
+  unit: { color: palette.textMuted, fontSize: 13, fontWeight: '500' },
+  map: { height: 132, backgroundColor: palette.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+}));
 
 export function ActivityCard({ activity, profile, onPress }: Props) {
-  const pace = activity.elapsedSeconds / (activity.distanceMeters / 1000);
+  const styles = useStyles();
+  const { palette } = useTheme();
+  const headline = describeActivity(activity);
   const date = new Date(activity.startedAt);
+  const title = activityTitle(activity);
+  const [mapWidth, setMapWidth] = React.useState(0);
   return (
-    <PressableScale onPress={onPress} style={styles.card}>
-      <View style={styles.profileRow}>
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${(activity.distanceMeters / 1000).toFixed(2)} kilometres, ${date.toLocaleDateString()}`}
+      onPress={onPress}
+      style={styles.card}
+      scale={0.985}
+    >
+      <View style={styles.header}>
         {profile?.photo ? (
           <Image source={{ uri: profile.photo }} style={styles.avatar} />
         ) : (
-          <View style={styles.avatarFallback}><Text style={styles.avatarText}>{profile?.name?.charAt(0).toUpperCase() ?? 'R'}</Text></View>
+          <View style={styles.avatarFallback}><Text style={styles.avatarText}>{profile?.name?.charAt(0).toUpperCase() ?? 'S'}</Text></View>
         )}
-        <View style={styles.profileText}>
-          <Text style={styles.name}>{profile?.name ?? 'Runner'}</Text>
-          <Text style={styles.meta}>{date.toLocaleDateString(undefined, { weekday: 'long' })} at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</Text>
+        <View style={styles.who}>
+          <Text style={styles.name}>{profile?.name ?? 'You'}</Text>
+          <Text style={styles.when}>{date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</Text>
         </View>
+        <View style={styles.typeBadge}><Icon name={headline.type.icon} size={18} color={palette.textMuted} /></View>
       </View>
-      <Text style={styles.title}>Morning Run</Text>
+      <Text style={styles.title} numberOfLines={1}>{title}</Text>
       <View style={styles.stats}>
-        <View style={styles.stat}><Text style={styles.statLabel}>Distance</Text><Text style={styles.statValue}>{(activity.distanceMeters / 1000).toFixed(2)} km</Text></View>
-        <View style={styles.stat}><Text style={styles.statLabel}>Pace</Text><Text style={styles.statValue}>{formatPace(pace)} /km</Text></View>
-        <View style={styles.stat}><Text style={styles.statLabel}>Time</Text><Text style={styles.statValue}>{formatDuration(activity.elapsedSeconds)}</Text></View>
+        <View style={styles.stat}><Text style={styles.label}>Distance</Text><Text style={styles.value}>{(activity.distanceMeters / 1000).toFixed(2)} <Text style={styles.unit}>km</Text></Text></View>
+        <View style={styles.stat}><Text style={styles.label}>{headline.primary.label}</Text><Text style={styles.value}>{headline.primary.value} <Text style={styles.unit}>{headline.primary.unit}</Text></Text></View>
+        <View style={styles.stat}><Text style={styles.label}>{headline.time.label}</Text><Text style={styles.value}>{headline.time.value}</Text></View>
+      </View>
+      <View style={styles.map} onLayout={(event) => setMapWidth(event.nativeEvent.layout.width)}>
+        {mapWidth > 0 && activity.points.length > 1
+          ? <RouteThumbnail points={activity.points} width={mapWidth} height={132} color={palette.accent} padding={20} />
+          : <Icon name="map" size={22} color={palette.textMuted} />}
       </View>
     </PressableScale>
   );
 }
-
-const styles = StyleSheet.create({
-  card: { backgroundColor: palette.surface, borderRadius: radii.lg, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: palette.line },
-  profileRow: { flexDirection: 'row', alignItems: 'center' },
-  avatar: { width: 48, height: 48, borderRadius: 24 },
-  avatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#58D68D', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#07110B', fontSize: 20, fontWeight: '800' },
-  profileText: { marginLeft: 12, flex: 1 },
-  name: { color: '#111827', fontSize: 17, fontWeight: '800' },
-  meta: { color: '#667085', fontSize: 12, marginTop: 3 },
-  title: { color: '#111827', fontSize: 25, fontWeight: '800', marginTop: 18, marginBottom: 14 },
-  stats: { flexDirection: 'row' },
-  stat: { flex: 1, borderRightWidth: 1, borderRightColor: '#E4E7EC', paddingHorizontal: 8 },
-  statLabel: { color: '#667085', fontSize: 12 },
-  statValue: { color: '#111827', fontSize: 20, fontWeight: '800', marginTop: 4 },
-});

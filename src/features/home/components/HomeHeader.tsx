@@ -1,33 +1,39 @@
 import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, View } from 'react-native';
 import { GoogleProfile } from '../../profile/types/profile.types';
-import { palette } from '../../../ui/theme';
+import { createStyles } from '../../../ui/theme';
+import { Text } from '../../../ui/Text';
+
+const useStyles = createStyles((palette) => ({
+  header: { minHeight: 64, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  greeting: { color: palette.textMuted, fontSize: 14, fontWeight: '500' },
+  name: { color: palette.text, fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.6 },
+  avatar: { width: 44, height: 44, borderRadius: 22 },
+  avatarFallback: { width: 44, height: 44, borderRadius: 22, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: palette.textOnAccent, fontSize: 18, fontWeight: '700' },
+}));
+
+export function greetingFor(hour: number): string {
+  if (hour < 5) return 'Up late';
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export function HomeHeader({ profile }: { profile: GoogleProfile | null }) {
+  const styles = useStyles();
+  const firstName = profile?.name?.split(' ')[0];
   return (
     <View style={styles.header}>
-      <View style={styles.identity}>
-        {profile?.photo ? (
-          <Image source={{ uri: profile.photo }} style={styles.avatar} />
-        ) : (
-          <View style={styles.avatarFallback}><Text style={styles.avatarText}>{profile?.name?.charAt(0).toUpperCase() ?? 'S'}</Text></View>
-        )}
-        <Text style={styles.name}>{profile?.name ?? 'Tirta Mandira'}</Text>
+      <View>
+        <Text style={styles.greeting}>{greetingFor(new Date().getHours())}</Text>
+        <Text style={styles.name}>{firstName ?? 'Athlete'}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Notifications" style={styles.notification}>
-        <Text style={styles.notificationText}>●</Text>
-      </Pressable>
+      {profile?.photo ? (
+        <Image source={{ uri: profile.photo }} style={styles.avatar} accessibilityLabel="Your profile photo" />
+      ) : (
+        <View style={styles.avatarFallback}><Text style={styles.avatarText}>{firstName?.charAt(0).toUpperCase() ?? 'S'}</Text></View>
+      )}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: { height: 62, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 52, height: 52, borderRadius: 26 },
-  avatarFallback: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#D9D2C8', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: palette.ink, fontSize: 20, fontWeight: '900' },
-  name: { color: palette.textInverse, fontSize: 18, fontWeight: '800' },
-  notification: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  notificationText: { color: palette.textInverse, fontSize: 21 },
-});
