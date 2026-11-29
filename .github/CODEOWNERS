@@ -1,0 +1,8 @@
+# Security-sensitive and shared code needs the owner's review.
+*                                  @iamishanjain
+/apps/api/src/platform/security/   @iamishanjain
+/apps/api/src/modules/auth/        @iamishanjain
+/apps/api/prisma/                  @iamishanjain
+/packages/contracts/               @iamishanjain
+/infra/                            @iamishanjain
+/.github/                          @iamishanjain

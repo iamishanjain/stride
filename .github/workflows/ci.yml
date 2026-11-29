@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck, lint, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # TODO(security): pin every action to a full commit SHA before launch (Dependabot keeps SHAs current).
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  api-integration:
+    name: API against real PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: stride
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: stride_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U stride -d stride_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://stride:ci_only_password@127.0.0.1:5432/stride_test
+      TEST_DATABASE_URL: postgresql://stride:ci_only_password@127.0.0.1:5432/stride_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:migrate:deploy --workspace @stride/api
+      - run: npm test --workspace @stride/api
+
+  security:
+    name: Security scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Fails on critical findings in the API's production dependencies. Known, reviewed highs are listed in
+      # docs/security/accepted-risks.md and re-checked on every dependency update.
+      - run: npm audit --omit=dev --workspace @stride/api --audit-level=critical
+      - name: Show all remaining findings (informational)
+        run: npm audit --omit=dev --workspace @stride/api || true
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
