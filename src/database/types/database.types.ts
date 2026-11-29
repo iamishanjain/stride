@@ -1,6 +1,6 @@
 export type ActivityStatus = 'recording' | 'paused' | 'completed' | 'discarded';
 export type TrackingStatus = ActivityStatus | 'finishing';
-export type SportType = 'running' | 'walking' | 'cycling' | 'hiking' | 'other';
+export type SportType = 'running' | 'walking' | 'cycling' | 'hiking' | 'ride' | 'other';
 export type ActivityVisibility = 'private' | 'followers' | 'public';
 
 export type DatabaseActivity = {
@@ -17,6 +17,8 @@ export type DatabaseActivity = {
   bestPaceSecondsPerKm: number | null;
   avgSpeedMps: number | null;
   maxSpeedMps: number | null;
+  avgMovingSpeedMps: number | null;
+  stopCount: number;
   elevationGainMeters: number;
   elevationLossMeters: number;
   status: ActivityStatus;

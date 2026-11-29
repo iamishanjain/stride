@@ -6,13 +6,23 @@ import { useTrackingStore } from '../../tracking/state/trackingStore';
 export function useActivities(refreshKey?: string) {
   const [activities, setActivities] = React.useState<Activity[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [reloads, setReloads] = React.useState(0);
 
   React.useEffect(() => {
-    void getRecentActivities()
+    void getRecentActivities(200)
       .then(setActivities)
       .catch((error: unknown) => useTrackingStore.getState().setError(error instanceof Error ? error.message : 'Unable to load previous runs.'))
-      .finally(() => setLoading(false));
-  }, [refreshKey]);
+      .finally(() => {
+        setLoading(false);
+        setRefreshing(false);
+      });
+  }, [refreshKey, reloads]);
 
-  return { activities, loading };
+  const refresh = React.useCallback(() => {
+    setRefreshing(true);
+    setReloads((count) => count + 1);
+  }, []);
+
+  return { activities, loading, refreshing, refresh };
 }

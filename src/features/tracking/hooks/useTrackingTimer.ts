@@ -1,18 +1,21 @@
 import React from 'react';
-import { useTrackingStore } from '../state/trackingStore';
+import { computeActiveSeconds, computeMovingSeconds, useTrackingStore } from '../state/trackingStore';
 
 export function useTrackingTimer() {
   const status = useTrackingStore((state) => state.status);
-  const setElapsedSeconds = useTrackingStore((state) => state.setElapsedSeconds);
+  const setTimes = useTrackingStore((state) => state.setTimes);
 
   React.useEffect(() => {
     if (status !== 'recording' && status !== 'paused') return;
-    const timer = setInterval(() => {
+    const tick = () => {
       const state = useTrackingStore.getState();
       if (state.startedAt == null) return;
-      const pausedSeconds = state.pausedDurationSeconds + (state.pausedAt ? (Date.now() - state.pausedAt) / 1000 : 0);
-      setElapsedSeconds((Date.now() - state.startedAt) / 1000 - pausedSeconds);
-    }, 1000);
+      const now = Date.now();
+      setTimes(computeActiveSeconds(state, now), computeMovingSeconds(state, now));
+    };
+    // Recompute immediately so returning from the background does not show stale time for up to 1 s.
+    tick();
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [status, setElapsedSeconds]);
+  }, [status, setTimes]);
 }

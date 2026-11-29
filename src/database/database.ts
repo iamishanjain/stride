@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import { migrations } from './migrations';
+import { runMigrations } from './migrations/runner';
 
 let database: SQLite.SQLiteDatabase | null = null;
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -19,19 +19,6 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
     });
   }
   return databasePromise;
-}
-
-async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
-  const versionRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  const currentVersion = versionRow?.user_version ?? 0;
-
-  for (const migration of migrations) {
-    if (migration.version <= currentVersion) continue;
-    await db.withTransactionAsync(async () => {
-      await migration.up(db);
-      await db.execAsync(`PRAGMA user_version = ${migration.version};`);
-    });
-  }
 }
 
 export async function closeDatabase(): Promise<void> {

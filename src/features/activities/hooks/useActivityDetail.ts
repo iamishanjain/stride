@@ -22,6 +22,7 @@ export function useActivityDetail(activity: Activity) {
             accuracy: point.accuracy,
             speed: point.speed,
             heading: point.heading,
+            segmentNumber: point.segmentNumber,
           })),
         });
       })

@@ -24,28 +24,60 @@ export function isValidCoordinate(point: Coordinate): boolean {
   );
 }
 
+export type PointVerdict =
+  | 'ok'
+  | 'invalid'
+  | 'poor-accuracy'
+  | 'stale'
+  | 'jitter'
+  | 'implausible';
+
+/**
+ * Decides whether `point` should extend the track that currently ends at `previous`.
+ * `previous` must be the last *accepted* point of the current segment (or undefined
+ * when the point starts a segment).
+ */
+export function classifyPoint(
+  point: GPSPoint,
+  previous: GPSPoint | undefined,
+  config: GPSFilterConfig,
+): PointVerdict {
+  if (!isValidCoordinate(point) || !Number.isFinite(point.timestamp)) return 'invalid';
+  if (point.accuracy != null && (!Number.isFinite(point.accuracy) || point.accuracy < 0 || point.accuracy > config.maxAccuracyMeters)) {
+    return 'poor-accuracy';
+  }
+  if (!previous) {
+    return point.accuracy != null && point.accuracy > config.maxStartAccuracyMeters ? 'poor-accuracy' : 'ok';
+  }
+  if (point.timestamp <= previous.timestamp) return 'stale';
+
+  const distance = haversineDistanceMeters(previous, point);
+  const seconds = (point.timestamp - previous.timestamp) / 1000;
+  if (distance / seconds > config.maxSpeedMetersPerSecond) return 'implausible';
+  if (distance > config.maxJumpMeters && seconds <= config.maxJumpWindowSeconds) return 'implausible';
+
+  const accuracy = Math.max(point.accuracy ?? 0, previous.accuracy ?? 0);
+  const threshold = Math.max(config.minMovementMeters, accuracy * config.accuracyMovementFactor);
+  if (distance < threshold) return 'jitter';
+  return 'ok';
+}
+
 export function isAcceptablePoint(
   point: GPSPoint,
   previous: GPSPoint | undefined,
   config: GPSFilterConfig,
 ): boolean {
-  if (!isValidCoordinate(point) || !Number.isFinite(point.timestamp)) return false;
-  if (point.accuracy != null && (!Number.isFinite(point.accuracy) || point.accuracy > config.maxAccuracyMeters)) return false;
-  if (!previous) return true;
-  if (point.timestamp <= previous.timestamp) return false;
-  const distance = haversineDistanceMeters(previous, point);
-  if (distance < config.minMovementMeters) return false;
-  const seconds = (point.timestamp - previous.timestamp) / 1000;
-  if (distance > config.maxJumpMeters || distance / seconds > config.maxSpeedMetersPerSecond) return false;
-  return true;
+  return classifyPoint(point, previous, config) === 'ok';
 }
 
-export function accumulateDistance(points: GPSPoint[], config: GPSFilterConfig): number {
+/** Distance between consecutive points of the same segment. No filtering is applied. */
+export function computeRouteDistance(points: GPSPoint[]): number {
   let total = 0;
   for (let index = 1; index < points.length; index += 1) {
-    if (isAcceptablePoint(points[index], points[index - 1], config)) {
-      total += haversineDistanceMeters(points[index - 1], points[index]);
-    }
+    const previous = points[index - 1];
+    const point = points[index];
+    if ((previous.segmentNumber ?? 0) !== (point.segmentNumber ?? 0)) continue;
+    total += haversineDistanceMeters(previous, point);
   }
   return total;
 }

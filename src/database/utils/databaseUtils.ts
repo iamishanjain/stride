@@ -27,3 +27,11 @@ export function getRouteSegments<T extends ValidRoutePoint>(points: T[]): T[][] 
     .sort(([left], [right]) => left - right)
     .map(([, segment]) => segment);
 }
+
+/** `YYYY-MM-DD` in the device's local time zone (never UTC, which shifts evening runs a day). */
+export function toLocalDateString(timestamp: number): string {
+  const date = new Date(timestamp);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}

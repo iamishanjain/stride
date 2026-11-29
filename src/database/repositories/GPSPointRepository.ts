@@ -10,19 +10,14 @@ function isValidPoint(point: GPSPointInsert): boolean {
 export async function insertPoint(activityId: string, point: GPSPointInsert): Promise<number> {
   if (!isValidPoint(point)) throw new Error('Invalid GPS point coordinates.');
   const db = await getDatabase();
-  const last = await db.getFirstAsync<{ sequence_number: number }>(
-    'SELECT sequence_number FROM gps_points WHERE activity_id = ? ORDER BY sequence_number DESC LIMIT 1',
-    activityId,
-  );
-  const sequenceNumber = (last?.sequence_number ?? 0) + 1;
-  const segmentNumber = point.segmentNumber ?? 0;
-  const now = Date.now();
+  // The sequence number is allocated inside the INSERT itself. Reading MAX() in a separate
+  // statement let two overlapping calls pick the same number and violate the unique index.
   const result = await db.runAsync(
     `INSERT INTO gps_points
       (activity_id, sequence_number, segment_number, latitude, longitude, timestamp, altitude, accuracy, speed, heading, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    activityId, sequenceNumber, segmentNumber, point.latitude, point.longitude, point.timestamp,
-    point.altitude ?? null, point.accuracy ?? null, point.speed ?? null, point.heading ?? null, now,
+     VALUES (?, (SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM gps_points WHERE activity_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    activityId, activityId, point.segmentNumber ?? 0, point.latitude, point.longitude, point.timestamp,
+    point.altitude ?? null, point.accuracy ?? null, point.speed ?? null, point.heading ?? null, Date.now(),
   );
   return result.lastInsertRowId;
 }

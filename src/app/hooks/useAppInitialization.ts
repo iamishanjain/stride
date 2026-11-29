@@ -1,17 +1,10 @@
 import React from 'react';
-import { createActivity, getActivityById, saveActivity, saveActivityMetadata } from '../../database/repositories/ActivityRepository';
+import { createActivity, getActivityById, recoverInterruptedActivities, saveActivity, saveActivityMetadata } from '../../database/repositories/ActivityRepository';
 import { useTracking } from '../../features/tracking/hooks/useTracking';
 import { useTrackingTimer } from '../../features/tracking/hooks/useTrackingTimer';
 import { storeToActivity, useTrackingStore } from '../../features/tracking/state/trackingStore';
 import { pauseActivity, resumeActivity } from '../../database/repositories/PauseRepository';
-
-function formatLocalDate(timestamp: number): string {
-  const date = new Date(timestamp);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+import { toLocalDateString } from '../../database/utils/databaseUtils';
 
 export function useAppInitialization() {
   useTracking();
@@ -21,6 +14,12 @@ export function useAppInitialization() {
   const distanceMeters = useTrackingStore((state) => state.distanceMeters);
   const elapsedSeconds = useTrackingStore((state) => state.elapsedSeconds);
   const complete = useTrackingStore((state) => state.complete);
+
+  // Runs that were killed mid-recording are rebuilt from their saved GPS points on the next launch.
+  React.useEffect(() => {
+    void recoverInterruptedActivities({ excludeId: useTrackingStore.getState().activityId })
+      .catch((error: unknown) => console.warn('Unable to recover interrupted runs', error));
+  }, []);
 
   React.useEffect(() => {
     const state = useTrackingStore.getState();
@@ -45,16 +44,18 @@ export function useAppInitialization() {
             await createActivity({
               id: state.activityId!,
               startedAt: state.startedAt!,
+              sportType: state.sportType,
               distanceMeters,
               elapsedSeconds,
               timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
-              localDate: formatLocalDate(state.startedAt!),
+              localDate: toLocalDateString(state.startedAt!),
             });
             return;
           }
           await saveActivityMetadata({
             id: state.activityId!,
             startedAt: state.startedAt!,
+            sportType: state.sportType,
             distanceMeters,
             elapsedSeconds,
             status,
@@ -68,7 +69,7 @@ export function useAppInitialization() {
     if (status !== 'finishing') return;
     const activity = storeToActivity(useTrackingStore.getState());
     if (!activity) return;
-    void saveActivity({ ...activity, status: 'finished' })
+    void saveActivity({ ...activity, status: 'finished' }, activity.endedAt)
       .then(() => complete())
       .catch((error: unknown) => useTrackingStore.getState().setError(error instanceof Error ? error.message : 'Unable to save this run.'));
   }, [status, complete]);
