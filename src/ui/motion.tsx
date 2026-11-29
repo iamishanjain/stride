@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleProp, TextInput, TextStyle, ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleProp, TextInput, TextStyle, ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import Animated, {
   Easing,
@@ -19,12 +19,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import { Text as AnimatedText } from './Text';
+import { useSettingsStore } from '../features/settings/settingsStore';
 
 export { useReducedMotion };
 
 /** Light impact for primary actions. Never throws (web, simulators without haptics). */
 export function tap(): void {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web' || !useSettingsStore.getState().haptics) return;
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
 }
 
@@ -106,22 +107,22 @@ export function HoldRing({ size, stroke, color, track, durationMs = 900, onCompl
   };
 
   return (
-    <Animated.View
-      accessible
+    <Pressable
       accessibilityRole="button"
-      accessibilityHint="Press and hold to finish"
-      onTouchStart={begin}
-      onTouchEnd={cancel}
-      onTouchCancel={cancel}
-      // Web / pointer fallback so the control works with a mouse as well.
-      {...(Platform.OS === 'web' ? ({ onPointerDown: begin, onPointerUp: cancel, onPointerLeave: cancel } as object) : {})}
-      style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, press]}
+      accessibilityLabel="Finish"
+      accessibilityHint="Press and hold to finish. With a screen reader, double tap and hold, or use the Finish action."
+      accessibilityActions={[{ name: 'activate', label: 'Finish now' }]}
+      onAccessibilityAction={() => { if (!disabled) fire(); }}
+      onPressIn={begin}
+      onPressOut={cancel}
     >
-      <Svg width={size} height={size} style={{ position: 'absolute', transform: [{ rotate: '-90deg' }] }}>
-        <Circle cx={size / 2} cy={size / 2} r={radius} stroke={track} strokeWidth={stroke} fill="none" />
-        <AnimatedCircle cx={size / 2} cy={size / 2} r={radius} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={circumference} animatedProps={animatedProps} />
-      </Svg>
-      {children}
-    </Animated.View>
+      <Animated.View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, press]}>
+        <Svg width={size} height={size} style={{ position: 'absolute', transform: [{ rotate: '-90deg' }] }}>
+          <Circle cx={size / 2} cy={size / 2} r={radius} stroke={track} strokeWidth={stroke} fill="none" />
+          <AnimatedCircle cx={size / 2} cy={size / 2} r={radius} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={circumference} animatedProps={animatedProps} />
+        </Svg>
+        {children}
+      </Animated.View>
+    </Pressable>
   );
 }

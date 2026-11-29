@@ -1,5 +1,6 @@
 import React from 'react';
 import { ImageStyle, StyleSheet, TextStyle, useColorScheme, ViewStyle } from 'react-native';
+import { useSettingsStore } from '../features/settings/settingsStore';
 
 /**
  * Stride design tokens. One orange accent, near-white / near-black surfaces, hairline dividers.
@@ -22,6 +23,8 @@ export type Palette = {
   amber: string;
   success: string;
   danger: string;
+  gold: string;
+  silver: string;
   overlay: string;
   mapBackground: string;
   mapRoad: string;
@@ -43,6 +46,8 @@ export const lightPalette: Palette = {
   amber: '#2A6FDB',
   success: '#1F9254',
   danger: '#D92D20',
+  gold: '#E8A400',
+  silver: '#8E9AAB',
   overlay: 'rgba(17,17,19,0.5)',
   mapBackground: '#EDEDEF',
   mapRoad: '#FFFFFF',
@@ -64,6 +69,8 @@ export const darkPalette: Palette = {
   amber: '#5B9BFF',
   success: '#3DC27E',
   danger: '#FF6B5E',
+  gold: '#F2B63A',
+  silver: '#A9B4C4',
   overlay: 'rgba(0,0,0,0.65)',
   mapBackground: '#1B1B1E',
   mapRoad: '#2B2B2F',
@@ -89,7 +96,9 @@ export const typeScale = {
 export type Theme = { palette: Palette; isDark: boolean };
 
 export function useTheme(): Theme {
-  const isDark = useColorScheme() === 'dark';
+  const system = useColorScheme();
+  const preference = useSettingsStore((state) => state.theme);
+  const isDark = preference === 'system' ? system === 'dark' : preference === 'dark';
   return React.useMemo(() => ({ palette: isDark ? darkPalette : lightPalette, isDark }), [isDark]);
 }
 

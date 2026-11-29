@@ -3,7 +3,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 export type IconName =
   | 'home' | 'map' | 'list' | 'user' | 'run' | 'ride' | 'chevron-right' | 'chevron-left' | 'share'
-  | 'pause' | 'play' | 'stop' | 'flame' | 'gps' | 'pencil' | 'plus' | 'check' | 'arrow-up-right' | 'signal' | 'close' | 'image' | 'camera' | 'download';
+  | 'pause' | 'play' | 'stop' | 'flame' | 'gps' | 'pencil' | 'plus' | 'check' | 'arrow-up-right' | 'signal' | 'close' | 'image' | 'camera' | 'download' | 'locate' | 'compass' | 'medal' | 'heart' | 'heart-filled' | 'comment' | 'trophy' | 'settings' | 'search' | 'trash' | 'filter';
 
 /** One consistent 24×24 stroke icon set (1.8 stroke, round caps). No emoji anywhere in the UI. */
 const paths: Record<IconName, React.ReactNode> = {
@@ -29,6 +29,17 @@ const paths: Record<IconName, React.ReactNode> = {
   image: <><Path d="M4 5h16v14H4z" /><Circle cx="9" cy="10" r="1.6" /><Path d="m4 17 5-5 4 4 3-3 4 4" /></>,
   camera: <><Path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><Circle cx="12" cy="13" r="3.4" /></>,
   download: <><Path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" /><Path d="M5 19h14" /></>,
+  locate: <><Circle cx="12" cy="12" r="3.2" fill="currentColor" /><Circle cx="12" cy="12" r="7" /><Path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>,
+  compass: <><Circle cx="12" cy="12" r="9" /><Path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></>,
+  medal: <><Circle cx="12" cy="15" r="5.5" /><Path d="m8.5 2.5 3.5 6 3.5-6M12 12.5v5" /></>,
+  heart: <Path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.700c0 5.6-7.5 10.2-7.5 10.2Z" />,
+  'heart-filled': <Path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.700c0 5.6-7.5 10.2-7.5 10.2Z" fill="currentColor" />,
+  comment: <Path d="M4 5h16v11H9l-5 4V5Z" />,
+  trophy: <><Path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H4.5v1.500A3 3 0 0 0 8 10.5M16 6h3.5v1.500a3 3 0 0 1-3.5 3M12 13v4M8.5 20h7" /></>,
+  settings: <><Circle cx="12" cy="12" r="3" /><Path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" /></>,
+  search: <><Circle cx="11" cy="11" r="6.5" /><Path d="m16 16 4.5 4.5" /></>,
+  trash: <Path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6" />,
+  filter: <Path d="M4 6h16M7 12h10M10 18h4" />,
   signal: <Path d="M4 20v-3M9 20v-7M14 20V9M19 20V4" />,
 };
 
