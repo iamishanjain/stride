@@ -1,16 +1,16 @@
 import React, { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PanelUIProvider, useThemeMode } from 'panelui-native';
+import { useTheme } from '../ui/theme';
 
 /** PanelUI follows the system colour scheme, like the rest of Stride's tokens. */
 function FollowSystemTheme({ children }: { children: React.ReactNode }) {
   const { setMode } = useThemeMode();
-  const scheme = useColorScheme();
+  const { isDark } = useTheme();
 
   useEffect(() => {
-    setMode(scheme === 'dark' ? 'dark' : 'light');
-  }, [scheme, setMode]);
+    setMode(isDark ? 'dark' : 'light');
+  }, [isDark, setMode]);
 
   return <>{children}</>;
 }
