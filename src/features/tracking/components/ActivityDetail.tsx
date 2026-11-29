@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Activity } from '../types/tracking.types';
 import { GoogleProfile } from '../../profile/types/profile.types';
 import { TrackingMap } from './TrackingMap';
-import { getElevationStats, summarizeActivity } from '../services/ActivityAnalytics';
+import { calculateSplits, getElevationStats, summarizeActivity } from '../services/ActivityAnalytics';
+import { useUnits } from '../../settings/useUnits';
 import { activityTitle } from '../services/ActivityFormat';
-import { formatDuration, formatPaceSeconds, formatSpeedKmh, paceSecondsPerKm } from '../services/PaceCalculator';
+import { formatDuration, paceSecondsPerKm } from '../services/PaceCalculator';
 import { getActivityType } from '../config/activityTypes';
 import { SplitsSection } from './SplitsSection';
 import { PaceSection } from './PaceSection';
@@ -15,7 +16,8 @@ import { createStyles, radii, TOUCH, useTheme } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
 import { Icon } from '../../../ui/Icon';
 import { PressableScale } from '../../../ui/UiComponents';
-import { Appear } from '../../../ui/motion';
+import { Appear, useReducedMotion } from '../../../ui/motion';
+import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 type Props = { activity: Activity; profile: GoogleProfile | null; onBack: () => void; onShare: () => void };
 type DetailMetric = { label: string; value: string };
@@ -25,8 +27,10 @@ const useStyles = createStyles((palette) => ({
   content: { paddingBottom: 48 },
   header: { height: 56, backgroundColor: palette.canvas, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
   iconButton: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { color: palette.text, fontSize: 16, fontWeight: '600' },
-  mapWrap: { height: 280, backgroundColor: palette.mapBackground },
+  headerTitle: { color: palette.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+  headerCenter: { flex: 1, height: TOUCH, justifyContent: 'center' },
+  headerAbs: { position: 'absolute', left: 0, right: 0 },
+  mapWrap: { height: 280, backgroundColor: palette.mapBackground, overflow: 'hidden' },
   intro: { paddingHorizontal: 20, paddingTop: 20 },
   meta: { color: palette.textMuted, fontSize: 13, fontWeight: '500', marginBottom: 6 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -55,6 +59,7 @@ const useStyles = createStyles((palette) => ({
 export function ActivityDetail({ activity, profile, onBack, onShare }: Props) {
   const styles = useStyles();
   const { palette } = useTheme();
+  const units = useUnits();
   const type = getActivityType(activity.sportType);
   const isSpeed = type.primaryMetric === 'speed';
   const pace = paceSecondsPerKm(activity.distanceMeters, activity.elapsedSeconds);
@@ -62,23 +67,25 @@ export function ActivityDetail({ activity, profile, onBack, onShare }: Props) {
   // Splits come from the full route (the detail screen loads every point). Values stored when the activity
   // was saved win over recomputed ones, so the detail always agrees with the feed.
   const summary = useMemo(() => summarizeActivity(activity), [activity]);
+  // Splits follow the chosen unit (a kilometre or a mile); everything stored stays per kilometre.
+  const splits = useMemo(() => calculateSplits(activity, { stops: summary.stops, splitMeters: units.splitMeters }), [activity, summary.stops, units.splitMeters]);
   const maxSpeedMps = activity.maxSpeedMps ?? summary.maxSpeedMps;
   const stopCount = activity.stopCount ?? summary.stopCount;
   const movingSeconds = activity.movingSeconds ?? summary.movingSeconds;
   const avgMovingMps = movingSeconds > 0 && activity.distanceMeters > 0 ? activity.distanceMeters / movingSeconds : null;
   const stats: DetailMetric[] = isSpeed
     ? [
-        { label: 'Distance', value: `${(activity.distanceMeters / 1000).toFixed(2)} km` },
-        { label: 'Avg moving speed', value: `${formatSpeedKmh(avgMovingMps)} km/h` },
-        { label: 'Max speed', value: `${maxSpeedMps ? formatSpeedKmh(maxSpeedMps) : '--'} km/h` },
+        { label: 'Distance', value: `${units.distance(activity.distanceMeters)} ${units.distanceUnit}` },
+        { label: 'Avg moving speed', value: `${units.speed(avgMovingMps)} ${units.speedUnit}` },
+        { label: 'Max speed', value: `${maxSpeedMps ? units.speed(maxSpeedMps) : '--'} ${units.speedUnit}` },
         { label: 'Moving time', value: formatDuration(movingSeconds) },
         { label: 'Total time', value: formatDuration(activity.elapsedSeconds) },
         { label: 'Stops', value: String(stopCount) },
         { label: 'Elevation gain', value: `${Math.round(elevation.gain)} m` },
       ]
     : [
-        { label: 'Distance', value: `${(activity.distanceMeters / 1000).toFixed(2)} km` },
-        { label: 'Average pace', value: `${formatPaceSeconds(pace)} /km` },
+        { label: 'Distance', value: `${units.distance(activity.distanceMeters)} ${units.distanceUnit}` },
+        { label: 'Average pace', value: `${units.pace(pace)} ${units.paceUnit}` },
         { label: 'Duration', value: formatDuration(activity.elapsedSeconds) },
         { label: 'Elevation gain', value: `${Math.round(elevation.gain)} m` },
       ];
@@ -86,6 +93,18 @@ export function ActivityDetail({ activity, profile, onBack, onShare }: Props) {
   const [title, setTitle] = useState(activityTitle(activity));
   const [notes, setNotes] = useState(activity.notes ?? '');
   const [showRawData, setShowRawData] = useState(false);
+  // Parallax: the map drifts at half the scroll speed and the header swaps "Activity" for the title as it scrolls away.
+  const reduce = useReducedMotion();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => { scrollY.set(event.contentOffset.y); });
+  const parallax = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: reduce || Platform.OS === 'android' ? 0 : interpolate(scrollY.get(), [-200, 0, 280], [-100, 0, 140], 'clamp') },
+      { scale: reduce || Platform.OS === 'android' ? 1 : interpolate(scrollY.get(), [-200, 0], [1.3, 1], 'clamp') },
+    ],
+  }));
+  const headerTitle = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.get(), [180, 260], [0, 1], 'clamp') }));
+  const headerLabel = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.get(), [180, 260], [1, 0], 'clamp') }));
 
   const average = (values: number[]) => (values.length ? values.reduce((total, value) => total + value, 0) / values.length : null);
   const numbers = (pick: (point: Activity['points'][number]) => number | null | undefined) =>
@@ -109,18 +128,23 @@ export function ActivityDetail({ activity, profile, onBack, onShare }: Props) {
   };
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled">
+    <Animated.ScrollView style={styles.page} contentContainerStyle={styles.content} stickyHeaderIndices={[0]} keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16}>
       <View style={styles.header}>
         <PressableScale accessibilityRole="button" accessibilityLabel="Back to activities" onPress={onBack} style={styles.iconButton}>
           <Icon name="chevron-left" size={26} color={palette.text} />
         </PressableScale>
-        <Text style={styles.headerTitle}>Activity</Text>
+        <View style={styles.headerCenter}>
+          <Animated.Text style={[styles.headerTitle, styles.headerAbs, headerLabel]}>Activity</Animated.Text>
+          <Animated.Text numberOfLines={1} style={[styles.headerTitle, styles.headerAbs, headerTitle]}>{title}</Animated.Text>
+        </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="Share activity" onPress={onShare} style={styles.iconButton}>
           <Icon name="share" size={22} color={palette.text} />
         </PressableScale>
       </View>
       <View style={styles.mapWrap}>
-        <TrackingMap points={activity.points} currentLocation={activity.points.at(-1) ?? null} finished colorBySpeed={type.speedColoredRoute} drawIn showMapTypeControl />
+        <Animated.View style={[{ flex: 1 }, parallax]}>
+          <TrackingMap points={activity.points} currentLocation={activity.points.at(-1) ?? null} finished colorBySpeed={type.speedColoredRoute} drawIn showMapTypeControl />
+        </Animated.View>
       </View>
       <View style={styles.intro}>
         <Text style={styles.meta}>
@@ -165,7 +189,7 @@ export function ActivityDetail({ activity, profile, onBack, onShare }: Props) {
           ))}
         </View>
       </Appear>
-      <SplitsSection splits={summary.splits} metric={type.primaryMetric} />
+      <SplitsSection splits={splits} metric={type.primaryMetric} />
       <PaceSection activity={activity} metric={type.primaryMetric} />
       <ElevationSection activity={activity} />
       {sensorMetrics.length > 0 && (
@@ -198,6 +222,6 @@ export function ActivityDetail({ activity, profile, onBack, onShare }: Props) {
         ) : <Text style={styles.muted}>No GPS samples were recorded.</Text>)}
       </View>
       <Text style={styles.source}>Recorded with Stride</Text>
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }

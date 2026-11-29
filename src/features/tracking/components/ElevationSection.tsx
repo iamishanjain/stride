@@ -34,6 +34,7 @@ export function ElevationSection({ activity }: { activity: Activity }) {
         height={110}
         topLabel={`${Math.round(stats.max)} m`}
         bottomLabel={`${Math.round(stats.min)} m`}
+        scrubLabel={(metres) => `${Math.round(metres)} m`}
         accessibilityLabel={`Elevation profile from ${Math.round(stats.min)} to ${Math.round(stats.max)} metres`}
       />
       <View style={styles.row}>

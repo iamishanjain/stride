@@ -2,7 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { Activity } from '../types/tracking.types';
 import { calculatePaceSamples } from '../services/ActivityAnalytics';
-import { formatPaceSeconds, formatSpeedKmh } from '../services/PaceCalculator';
+import { useUnits } from '../../settings/useUnits';
 import { PrimaryMetric } from '../config/activityTypes';
 import { createStyles, radii, useTheme } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
@@ -18,6 +18,7 @@ const useStyles = createStyles((palette) => ({
 export function PaceSection({ activity, metric = 'pace' }: { activity: Activity; metric?: PrimaryMetric }) {
   const styles = useStyles();
   const { palette } = useTheme();
+  const units = useUnits();
   const bySpeed = metric === 'speed';
   const series = React.useMemo(() => {
     const paces = calculatePaceSamples(activity.points);
@@ -28,7 +29,7 @@ export function PaceSection({ activity, metric = 'pace' }: { activity: Activity;
 
   const fastest = series.length ? Math.max(...series) : 0;
   const slowest = series.length ? Math.min(...series) : 0;
-  const label = (mps: number) => (bySpeed ? `${formatSpeedKmh(mps, 0)} km/h` : `${formatPaceSeconds(1000 / mps)} /km`);
+  const label = (mps: number) => (bySpeed ? `${units.speed(mps, 0)} ${units.speedUnit}` : `${units.pace(1000 / mps)} ${units.paceUnit}`);
 
   return (
     <View style={styles.section}>
@@ -40,6 +41,7 @@ export function PaceSection({ activity, metric = 'pace' }: { activity: Activity;
           height={140}
           topLabel={label(fastest)}
           bottomLabel={label(slowest)}
+          scrubLabel={(mps) => label(mps)}
           accessibilityLabel={`${bySpeed ? 'Speed' : 'Pace'} over the activity, from ${label(slowest)} to ${label(fastest)}`}
         />
       ) : <Text style={styles.empty}>More GPS data is needed to show your {bySpeed ? 'speed' : 'pace'} trend.</Text>}

@@ -1,8 +1,8 @@
 import React from 'react';
 import { View } from 'react-native';
-import { Split, formatPace } from '../services/ActivityAnalytics';
+import { Split } from '../services/ActivityAnalytics';
 import { PrimaryMetric } from '../config/activityTypes';
-import { formatSpeedKmh } from '../services/PaceCalculator';
+import { useUnits } from '../../settings/useUnits';
 import { createStyles, radii } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
 
@@ -24,6 +24,7 @@ const useStyles = createStyles((palette) => ({
 /** Splits with bar length relative to the other splits; the fastest one is highlighted. */
 export function SplitsSection({ splits, metric = 'pace' }: { splits: Split[]; metric?: PrimaryMetric }) {
   const styles = useStyles();
+  const units = useUnits();
   if (!splits.length) return null;
   const bySpeed = metric === 'speed';
   // Faster is always the longer bar (pace and speed alike), and "best" is the fastest non-partial split.
@@ -39,20 +40,20 @@ export function SplitsSection({ splits, metric = 'pace' }: { splits: Split[]; me
     <View style={styles.section}>
       <Text style={styles.title}>Splits</Text>
       <View style={styles.header}>
-        <Text style={[styles.headerText, { width: 36 }]}>KM</Text>
+        <Text style={[styles.headerText, { width: 36 }]}>{units.sys === 'imperial' ? 'MI' : 'KM'}</Text>
         <Text style={[styles.headerText, { flex: 1 }]}>{bySpeed ? 'Speed' : 'Pace'}</Text>
-        <Text style={[styles.headerText, { width: 64, textAlign: 'right' }]}>{bySpeed ? 'km/h' : 'min/km'}</Text>
+        <Text style={[styles.headerText, { width: 64, textAlign: 'right' }]}>{bySpeed ? units.speedUnit : `min${units.paceUnit}`}</Text>
         <Text style={[styles.headerText, { width: 48, textAlign: 'right' }]}>Elev</Text>
       </View>
       {splits.map((split, index) => {
         const best = index === bestIndex && splits.filter((item) => !item.isPartial).length > 1;
         return (
-          <View key={split.index} style={styles.row} accessibilityLabel={`Split ${split.label}, ${bySpeed ? formatSpeedKmh(split.avgSpeedKmh / 3.6) + ' kilometres per hour' : formatPace(split.paceSecondsPerKm) + ' per kilometre'}${best ? ', fastest' : ''}`}>
+          <View key={split.index} style={styles.row} accessibilityLabel={`Split ${split.label}, ${bySpeed ? units.speed(split.avgSpeedKmh / 3.6) + ' ' + units.speedUnit : units.pace(split.paceSecondsPerKm) + ' ' + units.paceUnit}${best ? ', fastest' : ''}`}>
             <Text style={styles.km}>{split.label}</Text>
             <View style={styles.barArea}>
               <View style={[styles.bar, best && styles.barBest, { width: `${Math.max(12, ratio(values[index]) * 100)}%` }]} />
             </View>
-            <Text style={[styles.value, best && styles.valueBest]}>{bySpeed ? formatSpeedKmh(split.avgSpeedKmh / 3.6) : formatPace(split.paceSecondsPerKm)}</Text>
+            <Text style={[styles.value, best && styles.valueBest]}>{bySpeed ? units.speed(split.avgSpeedKmh / 3.6) : units.pace(split.paceSecondsPerKm)}</Text>
             <Text style={styles.elev}>{Math.round(split.elevationGainMeters)} m</Text>
           </View>
         );
