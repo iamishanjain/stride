@@ -55,6 +55,14 @@
           "isAccessMediaLocationEnabled": false
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Stride uses the front camera for a quick helmet check before each ride. The photo is checked on your phone and deleted right away.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-web-browser",
       "expo-font",
       "expo-sharing"
