@@ -16,7 +16,7 @@ export function CardsPreview() {
     const ride = rideWithRedLight({ cruiseSeconds: 200, stopSeconds: 30 });
     return [
       { id: 'a', sportType: 'running', title: 'Morning Run', placeName: 'Jaipur, Rajasthan', liked: true, commentCount: 2, startedAt: now - 20 * 3600_000, distanceMeters: 2860, elapsedSeconds: 1038, status: 'finished', points: run },
-      { id: 'b', sportType: 'ride', title: null, placeName: 'Jaipur, Rajasthan', startedAt: now - 70 * 3600_000, distanceMeters: ride.distanceMeters, elapsedSeconds: 460, movingSeconds: 430, maxSpeedMps: 13, status: 'finished', points: ride.points.map((p, i) => ({ ...p, latitude: p.latitude + Math.sin(i / 30) * 0.0008, segmentNumber: 1 })) },
+      { id: 'b', sportType: 'ride', title: 'Evening Ride', placeName: 'Jaipur, Rajasthan', startedAt: now - 70 * 3600_000, distanceMeters: ride.distanceMeters, elapsedSeconds: 460, movingSeconds: 430, maxSpeedMps: 13, status: 'finished', points: ride.points.map((p, i) => ({ ...p, latitude: p.latitude + Math.sin(i / 30) * 0.0008, segmentNumber: 1 })) },
       { id: 'c', sportType: 'running', title: 'Evening Jog', placeName: '', startedAt: now - 120 * 3600_000, distanceMeters: 5120, elapsedSeconds: 1700, status: 'finished', points: run },
     ];
   }, [now]);

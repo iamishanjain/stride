@@ -7,9 +7,10 @@ node_modules/
 .expo/
 dist/
 web-build/
-/screenshots/
-/test-results/
-/playwright-report/
+screenshots/
+test-results/
+playwright-report/
+coverage/
 expo-env.d.ts
 
 # Native
@@ -33,8 +34,10 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local env files (never commit real secrets; .env.example files are committed)
+.env
+.env.*
+!.env.example
 
 # local agent skills
 .agents/
@@ -43,8 +46,14 @@ yarn-error.*
 *.tsbuildinfo
 
 # generated native folders
-/ios
-/android
+apps/*/ios
+apps/*/android
 
 # uniwind generated types
 uniwind-types.d.ts
+
+# prisma generated client
+apps/api/src/platform/db/generated/
+
+# turborepo cache
+.turbo/

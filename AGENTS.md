@@ -1,3 +1,7 @@
+> **Monorepo note:** this repository is a monorepo. The Expo app lives in `apps/mobile`, so every path and command below
+> (`src/app/`, `npx expo ...`, `npx tsc --noEmit`) is relative to `apps/mobile`. The API is in `apps/api`, shared code in
+> `packages/`. From the repository root, `npm run check` runs typecheck, lint and tests for everything.
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
