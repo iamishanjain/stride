@@ -6,11 +6,12 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F8F5EF",
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Stride uses your location to record your running route."
+        "NSLocationWhenInUseUsageDescription": "Stride uses your location to record the route, distance and speed of your runs and rides."
       }
     },
     "android": {
@@ -21,12 +22,12 @@
         "android.permission.ACCESS_FINE_LOCATION"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#F8F5EF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false,
+      "predictiveBackGestureEnabled": true,
       "package": "com.anonymous.stride"
     },
     "web": {
@@ -37,10 +38,34 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Stride to use your location while you run."
+          "locationWhenInUsePermission": "Allow Stride to use your location while you run or ride."
         }
       ],
-      "expo-web-browser"
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Stride uses your photos so you can put your route and stats on a picture.",
+          "cameraPermission": "Stride uses the camera so you can take a photo for your activity share image."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Stride saves your activity share images to your photos.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Stride uses the front camera for a quick helmet check before each ride. The photo is checked on your phone and deleted right away.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-web-browser",
+      "expo-font",
+      "expo-sharing"
     ]
   }
 }

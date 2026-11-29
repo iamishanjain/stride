@@ -36,9 +36,27 @@ For EAS builds, install/configure EAS CLI and run `eas build --profile developme
 ## Quality checks
 
 ```bash
+npm run lint
 npm run typecheck
 npm test -- --runInBand
 ```
+
+## UI screenshots
+
+Playwright captures mobile-sized screenshots of the Home, Map, Run, Activity, and Profile screens in `screenshots/`.
+
+```bash
+npx playwright install chromium
+npm run screenshots
+```
+
+To regenerate screenshots automatically when UI components or theme styles change:
+
+```bash
+npm run screenshots:watch
+```
+
+The watcher debounces edits and refreshes the named PNGs in `screenshots/`.
 
 ## Known limitations and next steps
 
