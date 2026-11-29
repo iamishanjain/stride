@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Activity, ActivityTypeId, GPSPoint, TrackingStatus } from '../types/tracking.types';
 import { windowSpeedMps } from '../services/ActivityAnalytics';
+import type { LocationStatus } from '../services/MapCamera';
 
 export function computeActiveSeconds(
   state: { startedAt: number | null; pausedAt: number | null; pausedDurationSeconds: number },
@@ -24,6 +25,13 @@ export type AutoPauseSnapshot = { stopped: boolean; since: number | null; closed
 
 type TrackingStore = {
   sportType: ActivityTypeId;
+  /** What the OS says about location access; drives the permission explainers on every map. */
+  locationStatus: LocationStatus;
+  /** Number of mounted screens that need a live position (maps). GPS is only watched while this is above zero or recording. */
+  locationConsumers: number;
+  setLocationStatus: (status: LocationStatus) => void;
+  addLocationConsumer: () => void;
+  removeLocationConsumer: () => void;
   autoPaused: boolean;
   /** Start of the current stop (retroactive), null when moving. */
   autoPausedSince: number | null;
@@ -84,6 +92,11 @@ const initialState = {
 export const useTrackingStore = create<TrackingStore>((set) => ({
   ...initialState,
   sportType: 'running',
+  locationStatus: 'checking',
+  locationConsumers: 0,
+  setLocationStatus: (locationStatus) => set({ locationStatus }),
+  addLocationConsumer: () => set((state) => ({ locationConsumers: state.locationConsumers + 1 })),
+  removeLocationConsumer: () => set((state) => ({ locationConsumers: Math.max(0, state.locationConsumers - 1) })),
   setSportType: (sportType) => set((state) => (state.status === 'idle' ? { sportType } : state)),
   setAutoPause: ({ stopped, since, closedSeconds, stopCount }) =>
     set({ autoPaused: stopped, autoPausedSince: since, autoPausedSeconds: closedSeconds, stopCount }),
@@ -161,6 +174,7 @@ export function storeToActivity(state: TrackingStore): Activity | null {
   return {
     id: state.activityId,
     sportType: state.sportType,
+    movingSeconds: state.movingSeconds,
     stoppedSeconds: Math.max(0, state.elapsedSeconds - state.movingSeconds),
     stopCount: state.stopCount,
     maxSpeedMps: state.maxSpeedMps,

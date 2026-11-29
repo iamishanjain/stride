@@ -32,12 +32,16 @@ export type ActivityTypeConfig = {
     /** For the background location task (iOS); `watchPositionAsync` ignores it. */
     activityType: Location.ActivityType;
   };
+  /** Map zoom (latitude span in degrees) follows speed: tight when slow, wider when fast. */
+  mapZoom: { slowDelta: number; fastDelta: number; slowSpeedMps: number; fastSpeedMps: number };
   /** Colour the route by speed (slow → fast) on maps. */
   speedColoredRoute: boolean;
   /** Keep the screen awake and show large glanceable stats while recording. */
   glanceableDefault: boolean;
   /** Shown once, before the first activity of this type. */
   disclaimer: string | null;
+  /** Safety gates that must pass before the activity can start. */
+  safety: { helmetCheck: boolean };
   /** Calories are only shown for types with a trustworthy estimate. */
   showCalories: false;
 };
@@ -65,9 +69,11 @@ export const ACTIVITY_TYPES: Record<ActivityTypeId, ActivityTypeConfig> = {
     autoPause: null,
     gpsFilter: DEFAULT_GPS_FILTER,
     location: { accuracy: Location.Accuracy.High, distanceIntervalMeters: 1, timeIntervalMs: 2000, activityType: Location.ActivityType.Fitness },
+    mapZoom: { slowDelta: 0.004, fastDelta: 0.004, slowSpeedMps: 2, fastSpeedMps: 6 },
     speedColoredRoute: false,
     glanceableDefault: false,
     disclaimer: null,
+    safety: { helmetCheck: false },
     showCalories: false,
   },
   ride: {
@@ -80,9 +86,11 @@ export const ACTIVITY_TYPES: Record<ActivityTypeId, ActivityTypeConfig> = {
     autoPause: { stopSpeedMps: 1, stopAfterSeconds: 8, resumeSpeedMps: 1.5 },
     gpsFilter: RIDE_GPS_FILTER,
     location: { accuracy: Location.Accuracy.BestForNavigation, distanceIntervalMeters: 5, timeIntervalMs: 1000, activityType: Location.ActivityType.OtherNavigation },
+    mapZoom: { slowDelta: 0.004, fastDelta: 0.02, slowSpeedMps: 3, fastSpeedMps: 25 },
     speedColoredRoute: true,
     glanceableDefault: true,
     disclaimer: 'Never use your phone while riding. Mount it, start the ride before you move off, and stop in a safe place to look at it.',
+    safety: { helmetCheck: true },
     showCalories: false,
   },
 };

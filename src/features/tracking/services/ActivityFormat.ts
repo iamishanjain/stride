@@ -1,6 +1,7 @@
 import { ActivityTypeConfig, getActivityType } from '../config/activityTypes';
 import { Activity } from '../types/tracking.types';
-import { formatDuration, formatPaceSeconds, formatSpeedKmh, paceSecondsPerKm } from './PaceCalculator';
+import { formatDuration, paceSecondsPerKm } from './PaceCalculator';
+import { UnitSystem, formatPace, formatSpeed, paceUnit, speedUnit, currentUnits } from '../../settings/units';
 
 export type ActivityHeadline = {
   type: ActivityTypeConfig;
@@ -10,19 +11,19 @@ export type ActivityHeadline = {
 };
 
 /** Type-aware headline numbers for cards and lists, so no screen branches on the activity type itself. */
-export function describeActivity(activity: Pick<Activity, 'sportType' | 'distanceMeters' | 'elapsedSeconds' | 'movingSeconds'>): ActivityHeadline {
+export function describeActivity(activity: Pick<Activity, 'sportType' | 'distanceMeters' | 'elapsedSeconds' | 'movingSeconds'>, sys: UnitSystem = currentUnits()): ActivityHeadline {
   const type = getActivityType(activity.sportType);
   if (type.primaryMetric === 'speed') {
     const moving = activity.movingSeconds ?? activity.elapsedSeconds;
     return {
       type,
-      primary: { label: 'Avg speed', unit: 'km/h', value: formatSpeedKmh(moving > 0 && activity.distanceMeters > 0 ? activity.distanceMeters / moving : null) },
+      primary: { label: 'Avg speed', unit: speedUnit(sys), value: formatSpeed(moving > 0 && activity.distanceMeters > 0 ? activity.distanceMeters / moving : null, sys) },
       time: { label: 'Moving', value: formatDuration(moving) },
     };
   }
   return {
     type,
-    primary: { label: 'Pace', unit: '/km', value: formatPaceSeconds(paceSecondsPerKm(activity.distanceMeters, activity.elapsedSeconds)) },
+    primary: { label: 'Pace', unit: paceUnit(sys), value: formatPace(paceSecondsPerKm(activity.distanceMeters, activity.elapsedSeconds), sys) },
     time: { label: 'Time', value: formatDuration(activity.elapsedSeconds) },
   };
 }

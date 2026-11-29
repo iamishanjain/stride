@@ -1,5 +1,6 @@
 import { ActivityTypeConfig } from '../config/activityTypes';
-import { averagePaceMinutesPerKilometer, averageSpeedKmh, formatDuration, formatPace, formatSpeedKmh } from './PaceCalculator';
+import { formatDuration, paceSecondsPerKm } from './PaceCalculator';
+import { UnitSystem, distanceUnit, formatDistance, formatPace, formatSpeed, paceUnit, speedUnit, currentUnits } from '../../settings/units';
 
 export type LiveStatInput = {
   distanceMeters: number;
@@ -18,28 +19,30 @@ export type LiveStats = { hero: LiveStat & { unit: string }; cells: LiveStat[] }
  * What the live screen shows, driven by the activity type's primary metric:
  * speed types lead with current speed, pace types with distance.
  */
-export function buildLiveStats(type: ActivityTypeConfig, input: LiveStatInput): LiveStats {
-  const km = (input.distanceMeters / 1000).toFixed(2);
+export function buildLiveStats(type: ActivityTypeConfig, input: LiveStatInput, sys: UnitSystem = currentUnits()): LiveStats {
+  const dist = formatDistance(input.distanceMeters, sys);
+  const du = distanceUnit(sys);
+  const su = speedUnit(sys);
   if (type.primaryMetric === 'speed') {
     const avg = input.movingSeconds > 0 && input.distanceMeters > 0 ? input.distanceMeters / input.movingSeconds : null;
     return {
-      hero: { label: 'Speed', unit: 'km/h', value: formatSpeedKmh(input.autoPaused ? 0 : input.currentSpeedMps, 0) },
+      hero: { label: 'Speed', unit: su, value: formatSpeed(input.autoPaused ? 0 : input.currentSpeedMps, sys, 0) },
       cells: [
-        { label: 'Distance km', value: km },
+        { label: `Distance ${du}`, value: dist },
         { label: 'Moving time', value: formatDuration(input.movingSeconds) },
-        { label: 'Avg speed km/h', value: formatSpeedKmh(avg) },
-        { label: 'Max speed km/h', value: input.maxSpeedMps > 0 ? formatSpeedKmh(input.maxSpeedMps) : '--' },
+        { label: `Avg speed ${su}`, value: formatSpeed(avg, sys) },
+        { label: `Max speed ${su}`, value: input.maxSpeedMps > 0 ? formatSpeed(input.maxSpeedMps, sys) : '--' },
         { label: 'Total time', value: formatDuration(input.elapsedSeconds) },
         { label: 'Stops', value: String(input.stopCount) },
       ],
     };
   }
   return {
-    hero: { label: 'Distance', unit: 'km', value: km },
+    hero: { label: 'Distance', unit: du, value: dist },
     cells: [
       { label: 'Time', value: formatDuration(input.elapsedSeconds) },
-      { label: 'Avg pace /km', value: formatPace(averagePaceMinutesPerKilometer(input.distanceMeters, input.elapsedSeconds)) },
-      { label: 'Speed km/h', value: averageSpeedKmh(input.distanceMeters, input.elapsedSeconds).toFixed(1) },
+      { label: `Avg pace ${paceUnit(sys)}`, value: formatPace(paceSecondsPerKm(input.distanceMeters, input.elapsedSeconds), sys) },
+      { label: `Speed ${su}`, value: formatSpeed(input.elapsedSeconds > 0 ? input.distanceMeters / input.elapsedSeconds : 0, sys) },
     ],
   };
 }

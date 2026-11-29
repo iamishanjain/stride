@@ -29,6 +29,10 @@ export type Activity = {
   /** User-edited title; the UI falls back to a generated one ("Morning Run"). */
   title?: string | null;
   notes?: string | null;
+  /** "City, Region" of the start point, resolved lazily. Empty string = tried and found nothing. */
+  placeName?: string | null;
+  liked?: boolean;
+  commentCount?: number;
   startedAt: number;
   endedAt?: number;
   distanceMeters: number;

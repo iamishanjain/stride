@@ -165,7 +165,8 @@ function splitLabel(distanceMeters: number, index: number, isPartial: boolean): 
  * nothing is measured across segment gaps, and split times exclude pauses.
  * Split distances always add up to `computeRouteDistance(points)`.
  */
-export function calculateSplits(activity: Pick<Activity, 'points'>, options: { stops?: StopInterval[] } = {}): Split[] {
+export function calculateSplits(activity: Pick<Activity, 'points'>, options: { stops?: StopInterval[]; /** Split length in metres: 1000 (default) or a mile. */ splitMeters?: number } = {}): Split[] {
+  const splitLength = options.splitMeters ?? SPLIT_DISTANCE_METERS;
   const points = activity.points;
   if (points.length < 2) return [];
 
@@ -202,12 +203,12 @@ export function calculateSplits(activity: Pick<Activity, 'points'>, options: { s
     let remainingMoving = Math.max(0, pairSeconds - stoppedOverlapSeconds(stops, previous.timestamp, point.timestamp));
     gain += elevation[index].gain;
 
-    while (pairDistance > 0 && distance + pairDistance >= SPLIT_DISTANCE_METERS - 1e-9) {
-      const needed = SPLIT_DISTANCE_METERS - distance;
+    while (pairDistance > 0 && distance + pairDistance >= splitLength - 1e-9) {
+      const needed = splitLength - distance;
       const fraction = pairDistance > 0 ? needed / pairDistance : 0;
       const usedSeconds = remainingSeconds * fraction;
       const usedMoving = remainingMoving * fraction;
-      push(SPLIT_DISTANCE_METERS, seconds + usedSeconds, moving + usedMoving, gain, false);
+      push(splitLength, seconds + usedSeconds, moving + usedMoving, gain, false);
       distance = 0;
       seconds = 0;
       moving = 0;

@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { TrackingMap } from '../components/TrackingMap';
 import { GPSStatusIndicator } from '../components/GPSStatusIndicator';
 import { getActivityType } from '../config/activityTypes';
+import { useLocationConsumer } from '../hooks/useLocationConsumer';
 import { useTrackingStore } from '../state/trackingStore';
 import { createStyles, radii } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
@@ -19,6 +20,7 @@ const useStyles = createStyles((palette) => ({
 
 export function MapScreen() {
   const styles = useStyles();
+  useLocationConsumer();
   const points = useTrackingStore((state) => state.points);
   const currentLocation = useTrackingStore((state) => state.currentLocation);
   const status = useTrackingStore((state) => state.status);
@@ -27,7 +29,7 @@ export function MapScreen() {
   const lastError = useTrackingStore((state) => state.lastError);
   return (
     <View style={styles.root}>
-      <TrackingMap points={points} currentLocation={currentLocation} finished={status === 'finished'} colorBySpeed={getActivityType(sportType).speedColoredRoute} />
+      <TrackingMap points={points} currentLocation={currentLocation} finished={status === 'finished'} colorBySpeed={getActivityType(sportType).speedColoredRoute} live={status !== 'finished'} bottomInset={110} />
       <View style={styles.top}><GPSStatusIndicator accuracy={accuracy} error={lastError} /></View>
       <View style={styles.card}>
         <View style={[styles.dot, status === 'recording' && styles.dotActive]} />

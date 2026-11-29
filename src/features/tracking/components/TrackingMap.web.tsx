@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
 import { Coordinate, GPSPoint } from '../types/tracking.types';
+import { useTrackingStore } from '../state/trackingStore';
+import { LiveMapOverlay } from './LiveMapOverlay';
 import { createStyles, useTheme, radii } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
 
@@ -11,6 +13,8 @@ type Props = {
   finished: boolean;
   colorBySpeed?: boolean;
   drawIn?: boolean;
+  live?: boolean;
+  bottomInset?: number;
   showMapTypeControl?: boolean;
 };
 
@@ -22,7 +26,8 @@ const mapTypes: [MapType, string][] = [
   ['terrain', 'Terrain'],
 ];
 
-export function TrackingMap({ points, currentLocation, finished, showMapTypeControl = true }: Props) {
+export function TrackingMap({ points, currentLocation, finished, live = false, showMapTypeControl = true }: Props) {
+  const locationStatus = useTrackingStore((state) => state.locationStatus);
   const styles = useStyles();
   const { palette } = useTheme();
   const [mapType, setMapType] = useState<MapType>('standard');
@@ -60,6 +65,7 @@ export function TrackingMap({ points, currentLocation, finished, showMapTypeCont
         </Svg>
         {currentLocation ? <View style={styles.locationDot} /> : null}
       </View>
+      {live && <LiveMapOverlay status={locationStatus} hasLocation={currentLocation != null} following headingUp={false} onRecenter={() => undefined} onToggleHeading={() => undefined} />}
       {showMapTypeControl && <View style={styles.mapTypeControl} accessibilityRole="radiogroup" accessibilityLabel="Map type">
         {mapTypes.map(([type, label]) => {
           const active = mapType === type;

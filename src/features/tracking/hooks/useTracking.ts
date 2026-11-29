@@ -7,6 +7,8 @@ import { AutoPauseDetector, AutoPauseEvent } from '../services/AutoPause';
 import { haversineDistanceMeters } from '../services/DistanceCalculator';
 import { getActivityType } from '../config/activityTypes';
 import { GPSPoint } from '../types/tracking.types';
+import { cacheLocation, readCachedLocation } from '../services/LocationAccess';
+import { isUsableLastKnown } from '../services/MapCamera';
 import { appendGPSPoint } from '../../../database/repositories/ActivityRepository';
 
 /** Reported speed when the device gives a usable one, otherwise displacement over time. */
@@ -27,8 +29,15 @@ export function useTracking(): void {
   const setError = useTrackingStore((state) => state.setError);
   // Only changes while idle, so a recording is never re-subscribed halfway through.
   const sportType = useTrackingStore((state) => state.sportType);
+  const permission = useTrackingStore((state) => state.locationStatus);
+  const consumers = useTrackingStore((state) => state.locationConsumers);
+  const status = useTrackingStore((state) => state.status);
+  const recording = status === 'recording' || status === 'paused' || status === 'finishing';
+  // GPS is only watched while a map is on screen or an activity is being recorded.
+  const shouldWatch = permission === 'granted' && (consumers > 0 || recording);
 
   useEffect(() => {
+    if (!shouldWatch) return;
     let active = true;
     const type = getActivityType(sportType);
 
@@ -75,11 +84,19 @@ export function useTracking(): void {
       : null;
 
     void (async () => {
-      const { status: permission } = await Location.requestForegroundPermissionsAsync();
-      if (!active) return;
-      if (permission !== Location.PermissionStatus.GRANTED) {
-        setError('Location permission is required to record an activity.');
-        return;
+      // Show something useful immediately: a recent last-known fix, else the cached position from last time,
+      // then the precise fix below replaces it.
+      try {
+        const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000, requiredAccuracy: 200 });
+        if (!active) return;
+        if (lastKnown && isUsableLastKnown({ ...lastKnown.coords, timestamp: lastKnown.timestamp }, Date.now()) && !useTrackingStore.getState().currentLocation) {
+          setCurrentLocation(toGPSPoint(lastKnown));
+        } else if (!useTrackingStore.getState().currentLocation) {
+          const cached = await readCachedLocation();
+          if (active && cached && !useTrackingStore.getState().currentLocation) setCurrentLocation({ ...cached, accuracy: null });
+        }
+      } catch {
+        // Not available on this platform: the precise fix below is enough.
       }
       try {
         const location = await Location.getCurrentPositionAsync({
@@ -88,6 +105,7 @@ export function useTracking(): void {
         });
         if (!active) return;
         setCurrentLocation(toGPSPoint(location));
+        cacheLocation({ latitude: location.coords.latitude, longitude: location.coords.longitude, timestamp: location.timestamp });
       } catch (error: unknown) {
         if (active) setError(error instanceof Error ? error.message : 'Unable to determine your location.');
       }
@@ -106,6 +124,7 @@ export function useTracking(): void {
           const usable = (raw.accuracy ?? 0) <= type.gpsFilter.maxAccuracyMeters;
           const speed = usable ? estimateSpeedMps(raw, lastFix.current) : null;
           setCurrentLocation(raw, speed);
+          if (usable) cacheLocation({ latitude: raw.latitude, longitude: raw.longitude, timestamp: raw.timestamp });
           if (!recording) return;
           if (usable) {
             if (detector.current && speed != null) syncAutoPause(detector.current.observe(lastFix.current?.timestamp ?? raw.timestamp, raw.timestamp, speed));
@@ -134,5 +153,5 @@ export function useTracking(): void {
       subscription.current?.remove();
       subscription.current = null;
     };
-  }, [sportType, addPoint, setError, setCurrentLocation]);
+  }, [shouldWatch, sportType, addPoint, setError, setCurrentLocation]);
 }
