@@ -9,12 +9,12 @@ import { useActivityDetail } from '../hooks/useActivityDetail';
 import { createStyles } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
 
-type Props = { activity: Activity; profile: GoogleProfile | null; onBack: () => void };
+type Props = { activity: Activity; profile: GoogleProfile | null; onBack: () => void; initialSharing?: boolean };
 
-export function ActivityDetailScreen({ activity, profile, onBack }: Props) {
+export function ActivityDetailScreen({ activity, profile, onBack, initialSharing = false }: Props) {
   const styles = useStyles();
   const { routeActivity, loading } = useActivityDetail(activity);
-  const [sharing, setSharing] = React.useState(false);
+  const [sharing, setSharing] = React.useState(initialSharing);
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="dark" />

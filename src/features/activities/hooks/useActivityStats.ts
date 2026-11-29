@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityTotals, getActiveLocalDates, getActivitiesForLocalDates, getActivityTotalsByType } from '../../../database/repositories/ActivityRepository';
-import { useTrackingStore } from '../../tracking/state/trackingStore';
+import { useRefreshKey } from '../state/dataVersion';
 import { sumDistanceByLocalDate } from '../utils/week';
 import { computeStreak } from '../utils/streak';
 import { toLocalDateString } from '../../../database/utils/databaseUtils';
@@ -8,10 +8,6 @@ import { ActivityTypeId } from '../../tracking/types/tracking.types';
 
 const EMPTY_TOTALS: ActivityTotals = { count: 0, distanceMeters: 0, elapsedSeconds: 0, longestDistanceMeters: 0 };
 
-/** Reload whenever a run has just been saved. */
-function useRefreshKey(): string {
-  return useTrackingStore((state) => (state.status === 'finished' ? `finished:${state.activityId}` : 'idle'));
-}
 
 /** Totals are kept per type: runs are judged by pace and rides by speed, so they are never blended. */
 export function useActivityTotals(): Record<ActivityTypeId, ActivityTotals> {
@@ -53,4 +49,16 @@ export function useStreak(): number {
     return () => { active = false; };
   }, [refreshKey]);
   return streak;
+}
+
+/** Every local date with an activity, for streaks and "first this week" no matter which page of the feed is loaded. */
+export function useActiveDates(): string[] {
+  const refreshKey = useRefreshKey();
+  const [dates, setDates] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    let active = true;
+    void getActiveLocalDates().then((next) => { if (active) setDates(next); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [refreshKey]);
+  return dates;
 }

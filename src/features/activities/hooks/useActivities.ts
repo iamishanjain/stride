@@ -3,6 +3,9 @@ import { Activity } from '../../tracking/types/tracking.types';
 import { getRecentActivities } from '../../../database/repositories/ActivityRepository';
 import { useTrackingStore } from '../../tracking/state/trackingStore';
 
+/** Home only shows the newest few; the Feed pages through everything on its own. */
+const RECENT_LIMIT = 20;
+
 export function useActivities(refreshKey?: string) {
   const [activities, setActivities] = React.useState<Activity[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -10,7 +13,7 @@ export function useActivities(refreshKey?: string) {
   const [reloads, setReloads] = React.useState(0);
 
   React.useEffect(() => {
-    void getRecentActivities(200)
+    void getRecentActivities(RECENT_LIMIT)
       .then(setActivities)
       .catch((error: unknown) => useTrackingStore.getState().setError(error instanceof Error ? error.message : 'Unable to load previous runs.'))
       .finally(() => {
