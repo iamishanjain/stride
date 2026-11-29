@@ -5,15 +5,18 @@ import { getActivityType } from '../../tracking/config/activityTypes';
 import { createStyles, TOUCH } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
 import { Chip, PressableScale } from '../../../ui/UiComponents';
-import { OverlayOptions, TemplateId, statSetsFor } from '../utils/layout';
+import { OverlayOptions, statSetsFor } from '../utils/layout';
+import { TemplateId, getTemplate } from '../utils/templates';
 
 type Props = {
   activity: Activity;
   template: TemplateId;
   options: OverlayOptions;
   onChange: (patch: Partial<OverlayOptions>) => void;
-  mapDark: boolean;
-  onMapDark: (dark: boolean) => void;
+  hasMap: boolean;
+  framed: boolean;
+  onAdjustMap: () => void;
+  onFitRoute: () => void;
   hasRoute: boolean;
   onResetLayout: () => void;
   hasPhoto: boolean;
@@ -34,17 +37,18 @@ const useStyles = createStyles((palette) => ({
 }));
 
 /** Element toggles, stat set, colours and weights. Which rows appear depends on the template. */
-export function OptionsPanel({ activity, template, options, onChange, mapDark, onMapDark, hasRoute, onResetLayout, hasPhoto }: Props) {
+export function OptionsPanel({ activity, template, options, onChange, hasMap, framed, onAdjustMap, onFitRoute, hasRoute, onResetLayout, hasPhoto }: Props) {
   const styles = useStyles();
   const speedType = getActivityType(activity.sportType).speedColoredRoute;
-  const routeTemplate = template === 'map' || template === 'route' || template === 'photo';
+  const tpl = getTemplate(template);
+  const routeTemplate = tpl.mapRect != null || tpl.routeRect != null;
   const routeColors: OverlayOptions['routeColor'][] = speedType ? ['speed', 'accent', 'white', 'black'] : ['accent', 'white', 'black'];
   return (
     <View style={styles.wrap}>
       <View>
         <Text style={styles.heading}>Show</Text>
         <View style={styles.chips}>
-          {hasRoute && template !== 'stats' && <Chip label="Route" active={options.showRoute} onPress={() => onChange({ showRoute: !options.showRoute })} />}
+          {hasRoute && routeTemplate && <Chip label="Route" active={options.showRoute} onPress={() => onChange({ showRoute: !options.showRoute })} />}
           <Chip label="Stats" active={options.showStats} onPress={() => onChange({ showStats: !options.showStats })} />
           <Chip label="Title" active={options.showTitle} onPress={() => onChange({ showTitle: !options.showTitle })} />
           <Chip label="Date" active={options.showDate} onPress={() => onChange({ showDate: !options.showDate })} />
@@ -79,12 +83,30 @@ export function OptionsPanel({ activity, template, options, onChange, mapDark, o
           </View>
         </View>
       )}
-      {template === 'map' && (
+      {hasRoute && routeTemplate && (
+        <>
+          <View>
+            <Text style={styles.heading}>Line</Text>
+            <View style={styles.chips}>
+              <Chip label="Solid" active={options.routeStyle === 'solid'} onPress={() => onChange({ routeStyle: 'solid' })} />
+              <Chip label="Neon glow" active={options.routeStyle === 'neon'} onPress={() => onChange({ routeStyle: 'neon' })} />
+            </View>
+          </View>
+          <View>
+            <Text style={styles.heading}>Start and finish</Text>
+            <View style={styles.chips}>
+              {(['dots', 'flags', 'none'] as const).map((m) => <Chip key={m} label={m === 'dots' ? 'Dots' : m === 'flags' ? 'Flags' : 'None'} active={options.markers === m} onPress={() => onChange({ markers: m })} />)}
+              <Chip label="Km labels" active={options.kmLabels} onPress={() => onChange({ kmLabels: !options.kmLabels })} />
+            </View>
+          </View>
+        </>
+      )}
+      {hasMap && (
         <View>
-          <Text style={styles.heading}>Map style</Text>
+          <Text style={styles.heading}>Map frame</Text>
           <View style={styles.chips}>
-            <Chip label="Light" active={!mapDark} onPress={() => onMapDark(false)} />
-            <Chip label="Dark" active={mapDark} onPress={() => onMapDark(true)} />
+            <Chip label="Adjust map" onPress={onAdjustMap} />
+            {framed && <Chip label="Fit route" onPress={onFitRoute} />}
           </View>
         </View>
       )}

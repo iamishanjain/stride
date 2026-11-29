@@ -1,5 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { Region } from 'react-native-maps';
 import { Activity } from '../../tracking/types/tracking.types';
 import { createStyles, radii, TOUCH, useTheme } from '../../../ui/theme';
 import { Text } from '../../../ui/Text';
@@ -9,27 +10,26 @@ import { PressableScale } from '../../../ui/UiComponents';
 import { MapBackdrop } from '../components/MapBackdrop';
 import { OptionsPanel } from '../components/OptionsPanel';
 import { ShareCanvas } from '../components/ShareCanvas';
+import { MapStylePicker } from '../components/MapStylePicker';
 import { TemplatePicker } from '../components/TemplatePicker';
 import { Toast } from '../components/Toast';
 import { usePhoto } from '../hooks/usePhoto';
 import { useShareExport } from '../hooks/useShareExport';
-import { DEFAULT_OVERLAY, OverlayOptions, RATIOS, RatioId, TemplateId, canvasSize, templateAvailability } from '../utils/layout';
+import { DEFAULT_OVERLAY, OverlayOptions, RATIOS, RatioId, canvasSize } from '../utils/layout';
+import { TemplateId, getTemplate, templateAvailability } from '../utils/templates';
+import { DEFAULT_MAP_STYLE, MapStyleId, getMapStyle } from '../config/mapStyles';
+import { useSettingsStore } from '../../settings/settingsStore';
+import { kmMarkers } from '../utils/kmMarkers';
+import { getCachedBackdrop, snapshotKey } from '../utils/snapshotCache';
 import { Projector } from '../utils/projection';
 import { simplifyToMaxPoints } from '../utils/simplify';
 
 type Props = { activity: Activity; onClose: () => void };
 
 const COLLAPSED = 256;
+const STYLE_STRIP = 70;
 const EXPANDED = 560;
 const MAX_ROUTE_POINTS = 400;
-
-/** What each template shows by default; the user can change any of it afterwards. */
-const TEMPLATE_DEFAULTS: Record<TemplateId, Partial<OverlayOptions>> = {
-  map: { showRoute: true, showStats: true, showTitle: true, showDate: true, textColor: 'white', routeColor: 'accent' },
-  route: { showRoute: true, showStats: false, showTitle: false, showDate: false, textColor: 'white', routeColor: 'white' },
-  photo: { showRoute: true, showStats: true, showTitle: true, showDate: true, textColor: 'white', routeColor: 'white' },
-  stats: { showRoute: false, showStats: true, showTitle: true, showDate: true, textColor: 'white' },
-};
 
 const useStyles = createStyles((palette) => ({
   root: { flex: 1, backgroundColor: palette.canvas },
@@ -42,6 +42,8 @@ const useStyles = createStyles((palette) => ({
   ratioText: { color: palette.textMuted, fontSize: 12, fontWeight: '700' },
   ratioTextActive: { color: palette.text },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: COLLAPSED + 8 },
+  styleStrip: { height: STYLE_STRIP, justifyContent: 'center' },
+  adjustBar: { position: 'absolute', left: 16, right: 16, bottom: COLLAPSED + 16, flexDirection: 'row', gap: 10, justifyContent: 'center', zIndex: 15 },
   checker: { position: 'absolute', backgroundColor: palette.surfaceMuted },
   frame: { borderRadius: 4, overflow: 'hidden', borderWidth: 1, borderColor: palette.line },
   overlayCenter: { position: 'absolute', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
@@ -69,34 +71,58 @@ export function ShareStudioScreen({ activity, onClose }: Props) {
 
   const [template, setTemplate] = React.useState<TemplateId>(hasRoute ? 'map' : 'stats');
   const [ratio, setRatio] = React.useState<RatioId>('story');
-  const [options, setOptions] = React.useState<OverlayOptions>({ ...DEFAULT_OVERLAY, ...TEMPLATE_DEFAULTS[hasRoute ? 'map' : 'stats'] });
-  const [mapDark, setMapDark] = React.useState(isDark);
+  const [options, setOptions] = React.useState<OverlayOptions>({ ...DEFAULT_OVERLAY, ...getTemplate(hasRoute ? 'map' : 'stats').defaults });
+  const [mapStyleId, setMapStyleId] = React.useState<MapStyleId>(() => useSettingsStore.getState().defaultMapStyle ?? (isDark ? 'dark' : DEFAULT_MAP_STYLE));
+  /** The user's own map frame (Adjust map); null fits the route. */
+  const [region, setRegion] = React.useState<Region | null>(null);
+  const [adjusting, setAdjusting] = React.useState(false);
+  const [draftRegion, setDraftRegion] = React.useState<Region | null>(null);
   const [resetKey, setResetKey] = React.useState(0);
   const [area, setArea] = React.useState({ width: 0, height: 0 });
   const [backdropState, setBackdropState] = React.useState<{ key: string; imageUri: string | null; project: Projector } | null>(null);
   const photo = usePhoto();
   const canvasRef = React.useRef<React.ComponentRef<typeof View>>(null);
 
-  const size = area.width > 0 ? canvasSize(ratio, area.width - 32, area.height - 16) : { width: 0, height: 0 };
+  const tpl = getTemplate(template);
+  const hasMap = tpl.mapRect != null && hasRoute;
+  const stripHeight = hasMap ? STYLE_STRIP : 0;
+  const size = area.width > 0 ? canvasSize(ratio, area.width - 32, area.height - stripHeight - 16) : { width: 0, height: 0 };
   const ready = size.width > 0 && size.height > 0;
   const exporter = useShareExport(canvasRef, ready ? size : { width: 9, height: 16 }, `stride-${activity.id}`);
 
-  const backdropKey = `${size.width}x${size.height}-${mapDark ? 'd' : 'l'}`;
-  const backdrop = backdropState?.key === backdropKey ? backdropState : null;
-  const showMap = template === 'map' && hasRoute && ready;
+  const mapRect = tpl.mapRect && ready ? tpl.mapRect(size.width, size.height) : null;
+  const mapW = mapRect ? Math.round(mapRect.width) : 0;
+  const mapH = mapRect ? Math.round(mapRect.height) : 0;
+  const keyFor = (styleId: MapStyleId) => snapshotKey({ activityId: activity.id, styleId, width: mapW, height: mapH, region });
+  const backdropKey = keyFor(mapStyleId);
+  const backdrop = !adjusting && backdropState?.key === backdropKey ? backdropState : null;
+  const showMap = hasMap && ready && mapW > 0;
+  // Route points plus the kilometre markers: the map reports where each one lands so labels sit on the line.
+  const backdropCoordinates = React.useMemo(
+    () => [...routePoints.map((p) => ({ latitude: p.latitude, longitude: p.longitude })), ...kmMarkers(activity).map((m) => ({ latitude: m.latitude, longitude: m.longitude }))],
+    [routePoints, activity],
+  );
   const handleBackdrop = React.useCallback(
     (result: { imageUri: string | null; project: Projector }) => setBackdropState({ key: backdropKey, imageUri: result.imageUri, project: result.project }),
     [backdropKey],
   );
 
+  const setStyle = (id: MapStyleId) => {
+    const style = getMapStyle(id);
+    setMapStyleId(id);
+    // Text and route follow the map's brightness, unless the route is speed-coloured.
+    setOptions((current) => ({ ...current, textColor: style.darkBackdrop ? 'white' : 'black', routeColor: current.routeColor === 'speed' ? 'speed' : style.routeHint }));
+  };
+
   const choose = (id: TemplateId) => {
     setTemplate(id);
-    setOptions((current) => ({ ...current, ...TEMPLATE_DEFAULTS[id] }));
+    setOptions((current) => ({ ...current, ...getTemplate(id).defaults, ...(getTemplate(id).mapRect && id !== 'map-card' ? { textColor: getMapStyle(mapStyleId).darkBackdrop ? 'white' : 'black' } : {}) }));
+    setAdjusting(false);
     setResetKey((key) => key + 1);
     if (id === 'photo' && !photo.photo) void photo.pickFromLibrary();
   };
   const patch = (next: Partial<OverlayOptions>) => setOptions((current) => ({ ...current, ...next }));
-  const waiting = exporter.busy != null || (showMap && !backdrop);
+  const waiting = exporter.busy != null || (showMap && !backdrop && !adjusting);
 
   return (
     <View style={styles.root}>
@@ -115,6 +141,11 @@ export function ShareStudioScreen({ activity, onClose }: Props) {
       </View>
 
       <View style={styles.stage} onLayout={(event) => setArea({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height - (COLLAPSED + 8) })}>
+        {hasMap && (
+          <View style={styles.styleStrip}>
+            <MapStylePicker value={mapStyleId} onChange={setStyle} cachedUri={(id) => getCachedBackdrop(keyFor(id))?.imageUri ?? null} />
+          </View>
+        )}
         {ready && (
           <View style={[styles.frame, { width: size.width, height: size.height }]}>
             {template === 'route' && <View style={[styles.checker, { width: size.width, height: size.height }]} />}
@@ -128,15 +159,19 @@ export function ShareStudioScreen({ activity, onClose }: Props) {
               options={options}
               photoUri={photo.photo?.uri ?? null}
               backdrop={backdrop}
-              mapDark={mapDark}
+              mapStyleId={mapStyleId}
               resetKey={resetKey}
               mapLayer={showMap ? (
                 <MapBackdrop
-                  key={backdropKey}
-                  coordinates={routePoints}
-                  width={size.width}
-                  height={size.height}
-                  dark={mapDark}
+                  key={`${backdropKey}${adjusting ? '|adjust' : ''}`}
+                  activityId={activity.id}
+                  coordinates={backdropCoordinates}
+                  width={mapW}
+                  height={mapH}
+                  styleId={mapStyleId}
+                  region={region}
+                  interactive={adjusting}
+                  onRegionChange={setDraftRegion}
                   onReady={handleBackdrop}
                 />
               ) : undefined}
@@ -165,7 +200,7 @@ export function ShareStudioScreen({ activity, onClose }: Props) {
       </View>
 
       <BottomSheet collapsedHeight={COLLAPSED} expandedHeight={EXPANDED}>
-        <TemplatePicker value={template} onChange={choose} availability={availability} points={routePoints} photoUri={photo.photo?.uri ?? null} />
+        <TemplatePicker value={template} onChange={choose} availability={availability} points={routePoints} photoUri={photo.photo?.uri ?? null} mapStyle={getMapStyle(mapStyleId)} />
         <View style={styles.actions}>
           <PressableScale accessibilityRole="button" accessibilityLabel="Share image" haptic disabled={!ready || waiting} style={styles.primary} onPress={() => void exporter.share()}>
             <Icon name="share" size={20} color={palette.textOnAccent} />
@@ -188,7 +223,7 @@ export function ShareStudioScreen({ activity, onClose }: Props) {
             {photo.error.kind === 'camera-denied' && !photo.error.canAskAgain && <Text style={styles.problemLink} onPress={photo.openSettings}>Open Settings</Text>}
           </View>
         )}
-        {backdropState && backdropState.key === backdropKey && backdropState.imageUri == null && template === 'map' && (
+        {backdropState && backdropState.key === backdropKey && backdropState.imageUri == null && hasMap && (
           <Text style={[styles.problemText, { paddingHorizontal: 16, paddingTop: 10, opacity: 0.7 }]}>Using a simple map style: the live map could not be captured here.</Text>
         )}
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 32 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
@@ -197,14 +232,22 @@ export function ShareStudioScreen({ activity, onClose }: Props) {
           template={template}
           options={options}
           onChange={patch}
-          mapDark={mapDark}
-          onMapDark={setMapDark}
+          hasMap={hasMap}
+          framed={region != null}
+          onAdjustMap={() => { setDraftRegion(region); setAdjusting(true); }}
+          onFitRoute={() => { setRegion(null); setAdjusting(false); }}
           hasRoute={hasRoute}
           onResetLayout={() => setResetKey((key) => key + 1)}
           hasPhoto={photo.photo != null}
         />
         </ScrollView>
       </BottomSheet>
+      {adjusting && (
+        <View style={styles.adjustBar}>
+          <PressableScale accessibilityRole="button" onPress={() => { setRegion(null); setAdjusting(false); }} style={styles.pillButton}><Text style={styles.pillText}>Fit route</Text></PressableScale>
+          <PressableScale accessibilityRole="button" haptic onPress={() => { setRegion(draftRegion); setAdjusting(false); }} style={[styles.pillButton, { backgroundColor: palette.accent }]}><Text style={[styles.pillText, { color: palette.textOnAccent }]}>Done</Text></PressableScale>
+        </View>
+      )}
       <Toast toast={exporter.toast} />
     </View>
   );

@@ -51,3 +51,24 @@ export function boundingRegion(coordinates: Coordinate[], margin = 0.25): { lati
     longitudeDelta: Math.max((maxLon - minLon) * (1 + margin * 2), 0.002),
   };
 }
+
+/**
+ * The region that frames `coordinates` inside a view of the given width / height `aspect`, with a margin on every
+ * side. A degree of longitude is shorter than a degree of latitude away from the equator, so the longitude span is
+ * scaled by cos(latitude) before comparing it with the box shape; the result never crops the route.
+ */
+export function regionForAspect(coordinates: Coordinate[], aspect: number, margin = 0.2): { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number } {
+  const lats = coordinates.map((c) => c.latitude);
+  const lons = coordinates.map((c) => c.longitude);
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLon = Math.min(...lons);
+  const maxLon = Math.max(...lons);
+  const latitude = (minLat + maxLat) / 2;
+  const longitude = (minLon + maxLon) / 2;
+  const cos = Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
+  const safeAspect = aspect > 0 ? aspect : 1;
+  const needed = Math.max(maxLat - minLat, ((maxLon - minLon) * cos) / safeAspect, 0.002);
+  const latitudeDelta = needed * (1 + margin * 2);
+  return { latitude, longitude, latitudeDelta, longitudeDelta: (latitudeDelta * safeAspect) / cos };
+}

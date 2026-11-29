@@ -2,7 +2,8 @@ import { Activity } from '../../tracking/types/tracking.types';
 import { activityTitle, describeActivity } from '../../tracking/services/ActivityFormat';
 import { summarizeActivity } from '../../tracking/services/ActivityAnalytics';
 import { getActivityType } from '../../tracking/config/activityTypes';
-import { formatDuration, formatPaceSeconds, formatSpeedKmh, paceSecondsPerKm } from '../../tracking/services/PaceCalculator';
+import { formatDuration, paceSecondsPerKm } from '../../tracking/services/PaceCalculator';
+import { UnitSystem, formatDistanceWithUnit, formatPace, formatSpeed, paceUnit, speedUnit, currentUnits } from '../../settings/units';
 
 export type RatioId = 'story' | 'portrait' | 'square';
 export const RATIOS: { id: RatioId; label: string; width: number; height: number }[] = [
@@ -20,7 +21,8 @@ export function canvasSize(ratio: RatioId, maxWidth: number, maxHeight: number):
   return { width: Math.floor(rw * scale), height: Math.floor(rh * scale) };
 }
 
-export type TemplateId = 'map' | 'route' | 'photo' | 'stats';
+export type { TemplateId } from './templates';
+export { templateAvailability } from './templates';
 
 export type ShareStat = { label: string; value: string };
 export type StatSetId = 'summary' | 'detail';
@@ -35,22 +37,22 @@ export function statSetsFor(activity: Pick<Activity, 'sportType'>): { id: StatSe
     : [{ id: 'summary', label: 'Distance · Time · Pace' }, { id: 'detail', label: 'Distance · Time · Elevation' }];
 }
 
-export function buildShareStats(activity: Activity, set: StatSetId): ShareStat[] {
+export function buildShareStats(activity: Activity, set: StatSetId, sys: UnitSystem = currentUnits()): ShareStat[] {
   const type = getActivityType(activity.sportType);
   const summary = summarizeActivity(activity);
-  const km = { label: 'Distance', value: `${(activity.distanceMeters / 1000).toFixed(2)} km` };
+  const km = { label: 'Distance', value: formatDistanceWithUnit(activity.distanceMeters, sys) };
   const headline = describeActivity(activity);
   if (type.primaryMetric === 'speed') {
     const moving = activity.movingSeconds ?? summary.movingSeconds;
     const avg = moving > 0 && activity.distanceMeters > 0 ? activity.distanceMeters / moving : null;
     const max = activity.maxSpeedMps ?? summary.maxSpeedMps;
     return set === 'summary'
-      ? [km, { label: headline.time.label === 'Moving' ? 'Moving time' : 'Time', value: headline.time.value }, { label: 'Avg speed', value: `${formatSpeedKmh(avg)} km/h` }]
-      : [km, { label: 'Avg speed', value: `${formatSpeedKmh(avg)} km/h` }, { label: 'Max speed', value: `${max ? formatSpeedKmh(max) : '--'} km/h` }];
+      ? [km, { label: headline.time.label === 'Moving' ? 'Moving time' : 'Time', value: headline.time.value }, { label: 'Avg speed', value: `${formatSpeed(avg, sys)} ${speedUnit(sys)}` }]
+      : [km, { label: 'Avg speed', value: `${formatSpeed(avg, sys)} ${speedUnit(sys)}` }, { label: 'Max speed', value: `${max ? formatSpeed(max, sys) : '--'} ${speedUnit(sys)}` }];
   }
   const time = { label: 'Time', value: formatDuration(activity.elapsedSeconds) };
   return set === 'summary'
-    ? [km, time, { label: 'Pace', value: `${formatPaceSeconds(paceSecondsPerKm(activity.distanceMeters, activity.elapsedSeconds))} /km` }]
+    ? [km, time, { label: 'Pace', value: `${formatPace(paceSecondsPerKm(activity.distanceMeters, activity.elapsedSeconds), sys)} ${paceUnit(sys)}` }]
     : [km, time, { label: 'Elevation', value: `${Math.round(summary.elevationGainMeters)} m` }];
 }
 
@@ -65,6 +67,11 @@ export type OverlayOptions = {
   textColor: 'white' | 'black' | 'accent';
   routeColor: 'white' | 'black' | 'accent' | 'speed';
   routeWidth: 3 | 5 | 8;
+  /** `neon` adds a soft glow around the line. */
+  routeStyle: 'solid' | 'neon';
+  markers: 'dots' | 'flags' | 'none';
+  /** Kilometre markers with the split pace or speed. */
+  kmLabels: boolean;
   /** 0 – 0.6 darkening over photos so text stays readable. */
   scrim: number;
 };
@@ -80,19 +87,10 @@ export const DEFAULT_OVERLAY: OverlayOptions = {
   textColor: 'white',
   routeColor: 'accent',
   routeWidth: 5,
+  routeStyle: 'solid',
+  markers: 'dots',
+  kmLabels: false,
   scrim: 0.25,
 };
-
-/** Templates that need at least two GPS points. */
-export function templateAvailability(pointCount: number): Record<TemplateId, { available: boolean; reason?: string }> {
-  const hasRoute = pointCount >= 2;
-  const reason = 'This activity has no GPS route, so there is nothing to draw.';
-  return {
-    map: hasRoute ? { available: true } : { available: false, reason },
-    route: hasRoute ? { available: true } : { available: false, reason },
-    photo: { available: true },
-    stats: { available: true },
-  };
-}
 
 export { activityTitle };

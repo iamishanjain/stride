@@ -1,4 +1,4 @@
-import { boundingRegion, fitProjector } from './projection';
+import { boundingRegion, fitProjector, regionForAspect } from './projection';
 import { offset } from '../../tracking/__fixtures__/tracks';
 
 describe('fitProjector', () => {
@@ -43,5 +43,29 @@ describe('boundingRegion', () => {
     const region = boundingRegion([offset(0, 0), offset(1000, 1000)], 0.25);
     expect(region.latitudeDelta).toBeGreaterThan(0.009);
     expect(boundingRegion([offset(0, 0), offset(0, 0)]).latitudeDelta).toBe(0.002);
+  });
+});
+
+describe('regionForAspect', () => {
+  const wide = [offset(0, 0), offset(2000, 100)]; // 2 km east, 100 m north
+  const tall = [offset(0, 0), offset(100, 2000)];
+
+  it('keeps the whole route inside a wide and a tall box', () => {
+    for (const [coords, aspect] of [[wide, 1.6], [tall, 1.6], [wide, 0.5], [tall, 0.5]] as const) {
+      const r = regionForAspect([...coords], aspect);
+      const cos = Math.cos((r.latitude * Math.PI) / 180);
+      const widthMeters = r.longitudeDelta * cos;
+      const heightMeters = r.latitudeDelta;
+      expect(widthMeters / heightMeters).toBeCloseTo(aspect, 3); // matches the view shape
+      for (const c of coords) {
+        expect(Math.abs(c.latitude - r.latitude)).toBeLessThanOrEqual(r.latitudeDelta / 2 + 1e-9);
+        expect(Math.abs(c.longitude - r.longitude)).toBeLessThanOrEqual(r.longitudeDelta / 2 + 1e-9);
+      }
+    }
+  });
+
+  it('has a minimum span for a stationary activity and survives a bad aspect', () => {
+    expect(regionForAspect([offset(0, 0), offset(0, 0)], 1.6).latitudeDelta).toBeGreaterThan(0.002);
+    expect(Number.isFinite(regionForAspect(wide, 0).longitudeDelta)).toBe(true);
   });
 });
