@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/.expo
+**/coverage
+**/screenshots
+**/test-results
+.git
+.github
+.agents
+.claude
+docs
+apps/mobile
+apps/dashboard
+apps/admin
+**/.env
+**/.env.*
+!**/.env.example

@@ -1,0 +1,5 @@
+{
+  "extends": "@stride/config-typescript/library.json",
+  "compilerOptions": { "rootDir": "." },
+  "include": ["src", "*.config.*"]
+}

@@ -1,0 +1,25 @@
+# Local development services. Not for production: production uses managed Postgres in an Indian region (see docs/backend-plan.md).
+# Start:  npm run db:up      Stop:  npm run db:down
+name: stride-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stride
+      POSTGRES_PASSWORD: stride_dev_password # local only; never reuse outside this machine
+      POSTGRES_DB: stride
+    # Bound to localhost only so nothing else on the network can reach the development database.
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U stride -d stride']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

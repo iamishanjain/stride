@@ -1,0 +1,18 @@
+// Stride database schema.
+//
+// Phase 0 contains no models yet: the first migration only enables the PostgreSQL extensions the
+// design relies on. Tables arrive phase by phase (see docs/backend-plan.md, section 6).
+//
+// Rules for everything added here:
+//  - ids are uuid (client-generated UUIDv7 for synced rows)
+//  - every user-owned table gets row-level security in a raw SQL migration (Prisma cannot express RLS)
+//  - never use `$queryRawUnsafe` / `$executeRawUnsafe`; raw SQL only through tagged templates (bound parameters)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/platform/db/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
